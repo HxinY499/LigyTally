@@ -692,16 +692,24 @@ class _SummaryNotificationSheetState
               ),
             ),
             const SizedBox(height: 8),
-            _kindRow('日总结', prefs.day, (value) => _set(SummaryKind.day, value)),
+            _kindRow(
+              '日总结',
+              prefs.day,
+              (value) => _set(SummaryKind.day, value),
+              time: prefs.encodeDailyFire(),
+              onTime: () => unawaited(_pickDailyFire()),
+            ),
             _kindRow(
               '周总结',
               prefs.week,
               (value) => _set(SummaryKind.week, value),
+              time: '周一 ${_clock(kSummaryReportHour, kSummaryReportMinute)}',
             ),
             _kindRow(
               '月总结',
               prefs.month,
               (value) => _set(SummaryKind.month, value),
+              time: '1日 ${_clock(kSummaryReportHour, kSummaryReportMinute)}',
             ),
             const SizedBox(height: 12),
           ],
@@ -710,7 +718,33 @@ class _SummaryNotificationSheetState
     );
   }
 
-  Widget _kindRow(String title, bool value, ValueChanged<bool> onChange) {
+  Future<void> _pickDailyFire() async {
+    final prefs = ref.read(summaryNotificationsProvider);
+    final picked = await showAppTimePicker(
+      context,
+      initial: TimeOfDay(hour: prefs.dailyHour, minute: prefs.dailyMinute),
+    );
+    if (picked == null || !mounted) return;
+    final message = await ref
+        .read(summaryNotificationSyncProvider)
+        .setDailyFire(picked.hour, picked.minute);
+    if (!mounted || message == null) return;
+    showAppToast(context, message: message, level: AppToastLevel.error);
+  }
+
+  Widget _kindRow(
+    String title,
+    bool value,
+    ValueChanged<bool> onChange, {
+    required String time,
+    VoidCallback? onTime,
+  }) {
+    final colors = context.colors;
+    final timeStyle = TextStyle(
+      fontSize: 15,
+      fontWeight: FontWeight.w600,
+      color: onTime == null ? colors.muted : colors.primary,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
       child: Row(
@@ -721,13 +755,28 @@ class _SummaryNotificationSheetState
               style: TextStyle(
                 fontSize: 15.5,
                 fontWeight: FontWeight.w600,
-                color: context.colors.ink,
+                color: colors.ink,
               ),
             ),
           ),
+          if (onTime == null)
+            Text(time, style: timeStyle)
+          else
+            InkWell(
+              onTap: _busy ? null : onTime,
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                child: Text(time, style: timeStyle),
+              ),
+            ),
+          const SizedBox(width: 12),
           AppSwitch(value: value, onChange: _busy ? (_) {} : onChange),
         ],
       ),
     );
   }
+
+  String _clock(int hour, int minute) =>
+      '${hour.toString().padLeft(2, '0')}:${minute.toString().padLeft(2, '0')}';
 }

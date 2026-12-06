@@ -5,7 +5,7 @@ import 'package:ligy_tally/core/summary/summary_schedule.dart';
 import 'package:ligy_tally/core/utils/ledger_date.dart';
 
 void main() {
-  test('下一批总结落在 21:00，周从周一到周日，月末是最后一天', () {
+  test('日报默认 21:00，周报周一 8 点报上周，月报 1 日 8 点报上月', () {
     final now = DateTime(2026, 12, 2, 10);
     expect(now.weekday, DateTime.wednesday);
 
@@ -22,31 +22,36 @@ void main() {
     expect(daily.first.fireAt, DateTime(2026, 12, 2, 21));
     expect(daily.first.range.start, DateTime(2026, 12, 2));
     expect(daily[1].fireAt, DateTime(2026, 12, 3, 21));
-    expect(weekly.first.fireAt, DateTime(2026, 12, 6, 21));
+
+    final morning = planSummarySlots(now, dailyHour: 8);
+    expect(
+      morning.firstWhere((slot) => slot.kind == SummaryKind.day).fireAt,
+      DateTime(2026, 12, 3, 8),
+    );
+
+    expect(weekly.first.fireAt, DateTime(2026, 12, 7, 8));
     expect(weekly.first.range.start, DateTime(2026, 11, 30));
     expect(weekly.first.range.endExclusive, DateTime(2026, 12, 7));
-    expect(monthly.first.fireAt, DateTime(2026, 12, 31, 21));
+    expect(monthly.first.fireAt, DateTime(2027, 1, 1, 8));
     expect(monthly.first.range.start, DateTime(2026, 12));
     expect(monthly.first.range.endExclusive, DateTime(2027, 1));
     expect(slots.map((slot) => slot.id).toSet(), hasLength(slots.length));
   });
 
-  test('21:00 已过就排到下一档', () {
+  test('时刻已过就排到下一档', () {
     final now = DateTime(2026, 12, 6, 21);
     expect(nextDailyFire(now), DateTime(2026, 12, 7, 21));
-    expect(nextWeeklyFire(now), DateTime(2026, 12, 13, 21));
-    expect(nextMonthlyFire(now), DateTime(2026, 12, 31, 21));
+    expect(nextWeeklyFire(now), DateTime(2026, 12, 7, 8));
+    expect(nextMonthlyFire(now), DateTime(2027, 1, 1, 8));
+    expect(nextWeeklyFire(DateTime(2026, 12, 7, 8)), DateTime(2026, 12, 14, 8));
+    expect(nextMonthlyFire(DateTime(2027, 1, 1, 8)), DateTime(2027, 2, 1, 8));
     expect(
-      nextMonthlyFire(DateTime(2026, 12, 31, 22)),
-      DateTime(2027, 1, 31, 21),
+      previousMonthRange(DateTime(2026, 3, 1, 8)).start,
+      DateTime(2026, 2),
     );
     expect(
-      nextMonthlyFire(DateTime(2026, 2, 28, 20)),
-      DateTime(2026, 2, 28, 21),
-    );
-    expect(
-      nextMonthlyFire(DateTime(2024, 2, 28, 20)),
-      DateTime(2024, 2, 29, 21),
+      previousMonthRange(DateTime(2024, 3, 1, 8)).endExclusive,
+      DateTime(2024, 3),
     );
   });
 
@@ -148,12 +153,14 @@ void main() {
       (item) => item.id == summaryNotificationId(SummaryKind.week, 0),
     );
     expect(week.title, '周总结');
+    expect(week.fireAt, DateTime(2026, 12, 7, 8));
     expect(week.body, '11月30日–12月6日 支出 ¥12.80，餐饮最多 · 收入 ¥50.00');
 
     final month = client.items.firstWhere(
       (item) => item.id == summaryNotificationId(SummaryKind.month, 0),
     );
     expect(month.title, '月总结');
+    expect(month.fireAt, DateTime(2027, 1, 1, 8));
     expect(month.body, '2026年12月 支出 ¥12.80，餐饮最多 · 收入 ¥50.00');
 
     await scheduler.clear();
@@ -174,10 +181,7 @@ void main() {
     await scheduler.refresh(kinds: {SummaryKind.day});
 
     expect(client.items, isNotEmpty);
-    expect(
-      client.items.every((item) => item.title == '日总结'),
-      isTrue,
-    );
+    expect(client.items.every((item) => item.title == '日总结'), isTrue);
   });
 }
 

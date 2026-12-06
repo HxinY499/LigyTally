@@ -12,8 +12,11 @@ const kSummaryDailyCount = 30;
 const kSummaryWeeklyCount = 8;
 const kSummaryMonthlyCount = 6;
 
-/// 日总结、周总结、月总结都在这一时刻发出。
-const kSummaryFireHour = 21;
+/// 周报、月报固定在上午 8 点。日报默认晚上 9 点，用户可以改。
+const kSummaryReportHour = 8;
+const kSummaryReportMinute = 0;
+const kDefaultDailyHour = 21;
+const kDefaultDailyMinute = 0;
 
 class SummarySlot {
   const SummarySlot({
@@ -67,37 +70,72 @@ int summaryNotificationId(SummaryKind kind, int index) {
   return base + index;
 }
 
-DateTime _atFireHour(DateTime day) =>
-    DateTime(day.year, day.month, day.day, kSummaryFireHour);
+DateTime _at(DateTime day, int hour, int minute) =>
+    DateTime(day.year, day.month, day.day, hour, minute);
 
-DateTime nextDailyFire(DateTime now) {
-  final today = _atFireHour(dateOnly(now));
+DateTime nextDailyFire(
+  DateTime now, {
+  int hour = kDefaultDailyHour,
+  int minute = kDefaultDailyMinute,
+}) {
+  final today = _at(dateOnly(now), hour, minute);
   if (now.isBefore(today)) return today;
   return today.add(const Duration(days: 1));
 }
 
+/// 下一个周一上午 8 点。覆盖的是这个周一之前的那一周。
 DateTime nextWeeklyFire(DateTime now) {
   final day = dateOnly(now);
-  final sunday = day.add(Duration(days: DateTime.sunday - day.weekday));
-  final fire = _atFireHour(sunday);
-  if (now.isBefore(fire)) return fire;
-  return fire.add(const Duration(days: 7));
+  var monday = day.subtract(Duration(days: day.weekday - DateTime.monday));
+  var fire = _at(monday, kSummaryReportHour, kSummaryReportMinute);
+  if (!now.isBefore(fire)) {
+    monday = monday.add(const Duration(days: 7));
+    fire = _at(monday, kSummaryReportHour, kSummaryReportMinute);
+  }
+  return fire;
 }
 
-DateTime monthEndFire(int year, int month) {
-  final last = DateTime(year, month + 1, 0);
-  return _atFireHour(last);
+/// 周一上午发出的周报，统计上周一到上周日。
+LedgerDateRange previousWeekRange(DateTime monday) {
+  final start = dateOnly(monday).subtract(const Duration(days: 7));
+  return LedgerDateRange(start, dateOnly(monday));
 }
 
+/// 下一个 1 日上午 8 点。覆盖的是这个 1 日之前的那个月。
 DateTime nextMonthlyFire(DateTime now) {
-  final fire = monthEndFire(now.year, now.month);
-  if (now.isBefore(fire)) return fire;
-  return monthEndFire(now.year, now.month + 1);
+  var fire = DateTime(
+    now.year,
+    now.month,
+    1,
+    kSummaryReportHour,
+    kSummaryReportMinute,
+  );
+  if (!now.isBefore(fire)) {
+    fire = DateTime(
+      now.year,
+      now.month + 1,
+      1,
+      kSummaryReportHour,
+      kSummaryReportMinute,
+    );
+  }
+  return fire;
 }
 
-List<SummarySlot> planSummarySlots(DateTime now) {
+/// 1 日上午发出的月报，统计上一个自然月。
+LedgerDateRange previousMonthRange(DateTime firstOfMonth) {
+  final month = dateOnly(firstOfMonth);
+  final start = DateTime(month.year, month.month - 1);
+  return LedgerDateRange(start, DateTime(month.year, month.month));
+}
+
+List<SummarySlot> planSummarySlots(
+  DateTime now, {
+  int dailyHour = kDefaultDailyHour,
+  int dailyMinute = kDefaultDailyMinute,
+}) {
   final slots = <SummarySlot>[];
-  final firstDay = nextDailyFire(now);
+  final firstDay = nextDailyFire(now, hour: dailyHour, minute: dailyMinute);
   for (var i = 0; i < kSummaryDailyCount; i++) {
     final fire = firstDay.add(Duration(days: i));
     slots.add(
@@ -117,7 +155,7 @@ List<SummarySlot> planSummarySlots(DateTime now) {
         kind: SummaryKind.week,
         index: i,
         fireAt: fire,
-        range: weekRange(fire),
+        range: previousWeekRange(fire),
       ),
     );
   }
@@ -128,10 +166,16 @@ List<SummarySlot> planSummarySlots(DateTime now) {
         kind: SummaryKind.month,
         index: i,
         fireAt: month,
-        range: monthRange(month),
+        range: previousMonthRange(month),
       ),
     );
-    month = monthEndFire(month.year, month.month + 1);
+    month = DateTime(
+      month.year,
+      month.month + 1,
+      1,
+      kSummaryReportHour,
+      kSummaryReportMinute,
+    );
   }
   return slots;
 }
@@ -191,8 +235,11 @@ class SummaryNotificationScheduler {
   final DateTime Function() _clock;
   Future<void> _tail = Future<void>.value();
 
-  Future<void> refresh({Set<SummaryKind>? kinds}) =>
-      _enqueue(() => _schedule(kinds));
+  Future<void> refresh({
+    Set<SummaryKind>? kinds,
+    int dailyHour = kDefaultDailyHour,
+    int dailyMinute = kDefaultDailyMinute,
+  }) => _enqueue(() => _schedule(kinds, dailyHour, dailyMinute));
 
   Future<void> clear() => _enqueue(client.clearPending);
 
@@ -202,14 +249,22 @@ class SummaryNotificationScheduler {
     return run;
   }
 
-  Future<void> _schedule(Set<SummaryKind>? kinds) async {
+  Future<void> _schedule(
+    Set<SummaryKind>? kinds,
+    int dailyHour,
+    int dailyMinute,
+  ) async {
     final allowed = kinds ?? SummaryKind.values.toSet();
     if (allowed.isEmpty) {
       await client.clearPending();
       return;
     }
     final items = <ScheduledSummary>[];
-    for (final slot in planSummarySlots(_clock())) {
+    for (final slot in planSummarySlots(
+      _clock(),
+      dailyHour: dailyHour,
+      dailyMinute: dailyMinute,
+    )) {
       if (!allowed.contains(slot.kind)) continue;
       final summary = await database.summaryIn(slot.range);
       String? topExpense;

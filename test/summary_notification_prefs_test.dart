@@ -7,9 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   group('记账总结通知', () {
     test('没存过时三个都开，并写盘', () async {
-      SharedPreferences.setMockInitialValues({
-        'summary_notifications': false,
-      });
+      SharedPreferences.setMockInitialValues({'summary_notifications': false});
       final container = ProviderContainer();
       addTearDown(container.dispose);
 
@@ -40,6 +38,21 @@ void main() {
       expect(value.month, isFalse);
       expect(value.kinds, {SummaryKind.week});
       expect(value.label, '周');
+      expect(value.dailyHour, 21);
+      expect(value.dailyMinute, 0);
+    });
+
+    test('保存过的日报时刻会读回来', () async {
+      SharedPreferences.setMockInitialValues({
+        summaryNotificationPrefsKey: 'day,week,month',
+        summaryDailyFireKey: '08:30',
+      });
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      await container.read(summaryNotificationsProvider.notifier).ready;
+      final value = container.read(summaryNotificationsProvider);
+      expect(value.encodeDailyFire(), '08:30');
     });
   });
 }

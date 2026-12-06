@@ -56,8 +56,9 @@ class SummaryNotificationSync {
         await _refreshSafely();
         return;
       }
-      final ask =
-          _ref.read(summaryNotificationsProvider.notifier).appliedDefault;
+      final ask = _ref
+          .read(summaryNotificationsProvider.notifier)
+          .appliedDefault;
       if (!ask || !await client.requestPermission()) return;
       await _refreshSafely();
     } on StateError {
@@ -82,12 +83,35 @@ class SummaryNotificationSync {
     try {
       final scheduler = _ref.read(summaryNotificationSchedulerProvider);
       if (next.any) {
-        await scheduler.refresh(kinds: next.kinds);
+        await scheduler.refresh(
+          kinds: next.kinds,
+          dailyHour: next.dailyHour,
+          dailyMinute: next.dailyMinute,
+        );
       } else {
         await scheduler.clear();
       }
     } catch (error) {
       await notifier.setPrefs(current);
+      return '无法安排记账总结：$error';
+    }
+    return null;
+  }
+
+  Future<String?> setDailyFire(int hour, int minute) async {
+    final current = _ref.read(summaryNotificationsProvider);
+    if (current.dailyHour == hour && current.dailyMinute == minute) {
+      return null;
+    }
+    final notifier = _ref.read(summaryNotificationsProvider.notifier);
+    await notifier.setDailyFire(hour, minute);
+    if (!current.any) return null;
+    try {
+      await _ref
+          .read(summaryNotificationSchedulerProvider)
+          .refresh(kinds: current.kinds, dailyHour: hour, dailyMinute: minute);
+    } catch (error) {
+      await notifier.setDailyFire(current.dailyHour, current.dailyMinute);
       return '无法安排记账总结：$error';
     }
     return null;
@@ -137,7 +161,11 @@ class SummaryNotificationSync {
       final prefs = _ref.read(summaryNotificationsProvider);
       await _ref
           .read(summaryNotificationSchedulerProvider)
-          .refresh(kinds: prefs.kinds);
+          .refresh(
+            kinds: prefs.kinds,
+            dailyHour: prefs.dailyHour,
+            dailyMinute: prefs.dailyMinute,
+          );
     } catch (_) {}
   }
 }
