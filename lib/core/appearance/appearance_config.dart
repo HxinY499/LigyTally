@@ -201,7 +201,7 @@ class WallpaperConfig {
 /// - **应用图标**：它改的是 Android launcher 的 activity-alias，属于系统状态
 ///   而不是 app 内的渲染参数。塞进来会让「恢复备份」变成一个需要重启
 ///   launcher 的操作。
-/// - **快速记账模式**：那是行为，不是外观。
+/// - **启动页面**：那是行为，不是外观。
 /// - **上次选中的分类**：那是使用痕迹。
 @immutable
 class AppearanceConfig {

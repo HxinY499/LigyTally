@@ -10,6 +10,7 @@ import '../core/preferences/quick_tally_mode.dart';
 import '../core/summary/summary_notification_sync.dart';
 import '../core/theme/app_motion.dart';
 import '../core/theme/app_theme.dart';
+import '../features/ai/presentation/ai_chat_screen.dart';
 import '../features/ledger/application/providers.dart';
 import '../features/ledger/presentation/calendar_screen.dart';
 import '../features/ledger/presentation/ledger_screen.dart';
@@ -43,11 +44,11 @@ class _HomeShellState extends ConsumerState<HomeShell>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    // 等首帧挂上 Navigator 再读偏好：开了快速记账就推记账页。
-    // 只在本次挂载走一次，设置里中途打开开关不会立刻弹页。
+    // 等首帧挂上 Navigator 再读偏好，按启动页面推记账页或 AI 页。
+    // 只在本次挂载走一次，设置里改选项不会立刻弹页。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_openQuickTallyIfNeeded());
+      unawaited(_openLaunchPageIfNeeded());
       unawaited(ref.read(summaryNotificationSyncProvider).start());
     });
   }
@@ -59,10 +60,19 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
   }
 
-  Future<void> _openQuickTallyIfNeeded() async {
-    await ref.read(quickTallyModeProvider.notifier).ready;
-    if (!mounted || !ref.read(quickTallyModeProvider)) return;
-    await _addTransaction();
+  Future<void> _openLaunchPageIfNeeded() async {
+    await ref.read(launchPageProvider.notifier).ready;
+    if (!mounted) return;
+    switch (ref.read(launchPageProvider)) {
+      case LaunchPage.home:
+        return;
+      case LaunchPage.tally:
+        await _addTransaction();
+      case LaunchPage.ai:
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(builder: (_) => const AiChatScreen()),
+        );
+    }
   }
 
   @override

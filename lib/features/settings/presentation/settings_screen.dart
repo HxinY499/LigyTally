@@ -20,6 +20,7 @@ import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../ledger/application/providers.dart';
 import '../../ledger/presentation/template_screen.dart';
+import 'appearance_option_sheet.dart';
 import 'appearance_screen.dart';
 import 'privacy_screen.dart';
 import 'category_management_screen.dart';
@@ -51,6 +52,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     if (widget.active && !oldWidget.active) {
       ref.read(storageUsageProvider.notifier).refresh();
     }
+  }
+
+  Future<void> _pickLaunchPage() async {
+    final picked = await showAppearanceOptionSheet<LaunchPage>(
+      context,
+      title: '启动页面',
+      current: ref.read(launchPageProvider),
+      options: const [
+        AppearanceOption(
+          value: LaunchPage.home,
+          label: '首页',
+          icon: FLucideIcons.home,
+        ),
+        AppearanceOption(
+          value: LaunchPage.tally,
+          label: '记账页',
+          icon: FLucideIcons.squarePen,
+        ),
+        AppearanceOption(
+          value: LaunchPage.ai,
+          label: 'AI页',
+          icon: FLucideIcons.hatGlasses,
+        ),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    await ref.read(launchPageProvider.notifier).setPage(picked);
   }
 
   Future<String?> _askPassword(String title) =>
@@ -282,14 +310,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 children: [
                   SettingsItem(
                     icon: FLucideIcons.zap,
-                    title: '快速记账模式',
-                    subtitle: '打开应用后直接进入记账页',
-                    trailing: AppSwitch(
-                      value: ref.watch(quickTallyModeProvider),
-                      onChange: (value) => ref
-                          .read(quickTallyModeProvider.notifier)
-                          .setEnabled(value),
-                    ),
+                    title: '启动页面',
+                    value: ref.watch(launchPageProvider).label,
+                    showChevron: true,
+                    onTap: () => unawaited(_pickLaunchPage()),
                   ),
                   SettingsItem(
                     icon: FLucideIcons.mapPin,

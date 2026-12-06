@@ -238,7 +238,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                 ? const []
                 : [
                     AppHeaderAction(
-                      icon: FLucideIcons.sparkles,
+                      icon: FLucideIcons.hatGlasses,
                       tooltip: 'AI 助手',
                       onTap: _openAi,
                     ),
