@@ -91,15 +91,18 @@ class _AiToolRowState extends State<AiToolRow> {
     );
   }
 
-  static IconData _icon(String toolName) => switch (toolCategory(toolName)) {
-    AiToolCategory.stats => FLucideIcons.chartColumn,
-    AiToolCategory.search => FLucideIcons.search,
-    AiToolCategory.write => FLucideIcons.receipt,
-    AiToolCategory.edit => FLucideIcons.pencil,
-    AiToolCategory.remove => FLucideIcons.trash2,
-    AiToolCategory.category => FLucideIcons.layoutGrid,
-    AiToolCategory.other => FLucideIcons.sparkles,
-  };
+  static IconData _icon(String toolName) {
+    if (toolName == 'update_memory') return FLucideIcons.brain;
+    return switch (toolCategory(toolName)) {
+      AiToolCategory.stats => FLucideIcons.chartColumn,
+      AiToolCategory.search => FLucideIcons.search,
+      AiToolCategory.write => FLucideIcons.receipt,
+      AiToolCategory.edit => FLucideIcons.pencil,
+      AiToolCategory.remove => FLucideIcons.trash2,
+      AiToolCategory.category => FLucideIcons.layoutGrid,
+      AiToolCategory.other => FLucideIcons.sparkles,
+    };
+  }
 }
 
 class _ToolDetails extends StatelessWidget {

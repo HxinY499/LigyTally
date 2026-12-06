@@ -508,11 +508,7 @@ void main() {
         id: 'c-copy',
         messages: [
           AiMessage.text(id: 'u1', role: AiRole.user, text: '查一下'),
-          AiMessage.text(
-            id: 'a1',
-            role: AiRole.assistant,
-            text: rawAnswer,
-          ),
+          AiMessage.text(id: 'a1', role: AiRole.assistant, text: rawAnswer),
         ],
       ),
     );
@@ -542,6 +538,56 @@ void main() {
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
+  });
+
+  testWidgets('分享一条消息可以选择图片或文本', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'c-share',
+        messages: [
+          AiMessage.text(id: 'u1', role: AiRole.user, text: '这个月呢'),
+          AiMessage.text(
+            id: 'a1',
+            role: AiRole.assistant,
+            text: '餐饮最多。\n<bills>["missing"]</bills>',
+          ),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    final mediaRoot = Directory.systemTemp.createTempSync('ligy_ai_share_');
+    addTearDown(() async {
+      await database.close();
+      mediaRoot.deleteSync(recursive: true);
+    });
+    final ledger = LedgerService(database, ImageStorage.atRoot(mediaRoot.path));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          databaseProvider.overrideWithValue(database),
+          ledgerServiceProvider.overrideWithValue(ledger),
+        ],
+        child: _chatHost(controller),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('分享'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('分享').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('转为图片'), findsOneWidget);
+    expect(find.text('分享文本'), findsOneWidget);
+    expect(find.text('分享链接'), findsNothing);
   });
 
   testWidgets('分类写操作确认弹窗清晰展示分类图标、归属、字段变动与附注', (tester) async {

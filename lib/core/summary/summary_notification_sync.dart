@@ -30,10 +30,13 @@ class SummaryNotificationSync {
   var _started = false;
   var _closed = false;
 
-  void onEnabledChanged(bool? previous, bool next) {
-    if (next) {
+  void onEnabledChanged(
+    SummaryNotificationPrefs? previous,
+    SummaryNotificationPrefs next,
+  ) {
+    if (next.any) {
       _watchLedger();
-    } else if (previous == true) {
+    } else if (previous?.any == true) {
       _unwatchLedger();
       unawaited(_ref.read(summaryNotificationSchedulerProvider).clear());
     }
@@ -45,37 +48,53 @@ class SummaryNotificationSync {
     _started = true;
     try {
       await _ref.read(summaryNotificationsProvider.notifier).ready;
-      if (_closed || !_ref.read(summaryNotificationsProvider)) return;
+      final prefs = _ref.read(summaryNotificationsProvider);
+      if (_closed || !prefs.any) return;
       _watchLedger();
+      final client = _ref.read(summaryNotificationClientProvider);
+      if (await client.hasPermission()) {
+        await _refreshSafely();
+        return;
+      }
+      final ask =
+          _ref.read(summaryNotificationsProvider.notifier).appliedDefault;
+      if (!ask || !await client.requestPermission()) return;
       await _refreshSafely();
     } on StateError {
       return;
     }
   }
 
-  /// 打开开关。没拿到通知权限时返回给界面展示的句子。
-  Future<String?> turnOn() async {
-    final client = _ref.read(summaryNotificationClientProvider);
-    if (!await client.requestPermission()) {
-      await client.openSettings();
-      return '需要通知权限才能发送记账总结';
+  /// 改某一个周期。打开时没拿到通知权限，返回给界面展示的句子。
+  Future<String?> setKind(SummaryKind kind, bool enabled) async {
+    final current = _ref.read(summaryNotificationsProvider);
+    final next = current.withKind(kind, enabled);
+    if (next == current) return null;
+    if (enabled) {
+      final client = _ref.read(summaryNotificationClientProvider);
+      if (!await client.requestPermission()) {
+        await client.openSettings();
+        return '需要通知权限才能发送记账总结';
+      }
     }
-    await _ref.read(summaryNotificationsProvider.notifier).setEnabled(true);
+    final notifier = _ref.read(summaryNotificationsProvider.notifier);
+    await notifier.setPrefs(next);
     try {
-      await _ref.read(summaryNotificationSchedulerProvider).refresh();
+      final scheduler = _ref.read(summaryNotificationSchedulerProvider);
+      if (next.any) {
+        await scheduler.refresh(kinds: next.kinds);
+      } else {
+        await scheduler.clear();
+      }
     } catch (error) {
-      await _ref.read(summaryNotificationsProvider.notifier).setEnabled(false);
+      await notifier.setPrefs(current);
       return '无法安排记账总结：$error';
     }
     return null;
   }
 
-  Future<void> turnOff() {
-    return _ref.read(summaryNotificationsProvider.notifier).setEnabled(false);
-  }
-
   void onResumed() {
-    if (_closed || !_ref.read(summaryNotificationsProvider)) return;
+    if (_closed || !_ref.read(summaryNotificationsProvider).any) return;
     unawaited(_refreshSafely());
   }
 
@@ -115,7 +134,10 @@ class SummaryNotificationSync {
 
   Future<void> _refreshSafely() async {
     try {
-      await _ref.read(summaryNotificationSchedulerProvider).refresh();
+      final prefs = _ref.read(summaryNotificationsProvider);
+      await _ref
+          .read(summaryNotificationSchedulerProvider)
+          .refresh(kinds: prefs.kinds);
     } catch (_) {}
   }
 }
@@ -124,7 +146,10 @@ final summaryNotificationSyncProvider = Provider<SummaryNotificationSync>((
   ref,
 ) {
   final sync = SummaryNotificationSync(ref);
-  ref.listen<bool>(summaryNotificationsProvider, sync.onEnabledChanged);
+  ref.listen<SummaryNotificationPrefs>(
+    summaryNotificationsProvider,
+    sync.onEnabledChanged,
+  );
   ref.onDispose(sync.dispose);
   return sync;
 });

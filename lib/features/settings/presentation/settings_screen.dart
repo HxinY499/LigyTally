@@ -12,6 +12,7 @@ import '../../../core/preferences/auto_location.dart';
 import '../../../core/preferences/quick_tally_mode.dart';
 import '../../../core/preferences/summary_notifications.dart';
 import '../../../core/summary/summary_notification_sync.dart';
+import '../../../core/summary/summary_schedule.dart';
 import '../../../core/storage/storage_usage.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/update/update_controller.dart';
@@ -44,7 +45,6 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   _SettingsBusy? _busy;
   bool _locationBusy = false;
-  bool _summaryBusy = false;
 
   @override
   void didUpdateWidget(SettingsScreen oldWidget) {
@@ -222,21 +222,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
-  Future<void> _setSummaryNotifications(bool enabled) async {
-    final sync = ref.read(summaryNotificationSyncProvider);
-    if (!enabled) {
-      await sync.turnOff();
-      return;
-    }
-    if (_summaryBusy) return;
-    setState(() => _summaryBusy = true);
-    try {
-      final message = await sync.turnOn();
-      if (!mounted || message == null) return;
-      _showMessage(message, level: AppToastLevel.error);
-    } finally {
-      if (mounted) setState(() => _summaryBusy = false);
-    }
+  Future<void> _openSummaryNotifications() {
+    return showFSheet<void>(
+      context: context,
+      side: FLayout.btt,
+      mainAxisMaxRatio: null,
+      builder: (sheetContext) => const _SummaryNotificationSheet(),
+    );
   }
 
   void _showMessage(
@@ -318,7 +310,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SettingsItem(
                     icon: FLucideIcons.mapPin,
                     title: '记账时自动记录位置',
-                    subtitle: '仅新建今天的账单时获取，可随时关掉',
                     trailing: _locationBusy
                         ? const RowSpinner()
                         : AppSwitch(
@@ -331,15 +322,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SettingsItem(
                     icon: FLucideIcons.bell,
                     title: '记账总结通知',
-                    subtitle: '每天、每周日、每月最后一天 21:00 各发一条',
-                    trailing: _summaryBusy
-                        ? const RowSpinner()
-                        : AppSwitch(
-                            value: ref.watch(summaryNotificationsProvider),
-                            onChange: (value) {
-                              unawaited(_setSummaryNotifications(value));
-                            },
-                          ),
+                    value: ref.watch(summaryNotificationsProvider).label,
+                    showChevron: true,
+                    onTap: () => unawaited(_openSummaryNotifications()),
                   ),
                   // 外观是唯一收进二级页的一组：那十几项互相影响，
                   // 摊在这里只能各看各的，收进去才能共用一张样张。
@@ -648,3 +633,101 @@ class _Badge extends StatelessWidget {
 
 /// 设置页同一时刻只跑一种数据操作，转圈落在被点的那一行。
 enum _SettingsBusy { csv, backup, restore }
+
+class _SummaryNotificationSheet extends ConsumerStatefulWidget {
+  const _SummaryNotificationSheet();
+
+  @override
+  ConsumerState<_SummaryNotificationSheet> createState() =>
+      _SummaryNotificationSheetState();
+}
+
+class _SummaryNotificationSheetState
+    extends ConsumerState<_SummaryNotificationSheet> {
+  var _busy = false;
+
+  Future<void> _set(SummaryKind kind, bool enabled) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final message = await ref
+          .read(summaryNotificationSyncProvider)
+          .setKind(kind, enabled);
+      if (!mounted || message == null) return;
+      showAppToast(context, message: message, level: AppToastLevel.error);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final prefs = ref.watch(summaryNotificationsProvider);
+    return Material(
+      color: colors.surface,
+      shape: context.radii.sheetTopShape,
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 8),
+            Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: colors.line,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              '记账总结通知',
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w700,
+                color: colors.ink,
+              ),
+            ),
+            const SizedBox(height: 8),
+            _kindRow('日总结', prefs.day, (value) => _set(SummaryKind.day, value)),
+            _kindRow(
+              '周总结',
+              prefs.week,
+              (value) => _set(SummaryKind.week, value),
+            ),
+            _kindRow(
+              '月总结',
+              prefs.month,
+              (value) => _set(SummaryKind.month, value),
+            ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _kindRow(String title, bool value, ValueChanged<bool> onChange) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 15.5,
+                fontWeight: FontWeight.w600,
+                color: context.colors.ink,
+              ),
+            ),
+          ),
+          AppSwitch(value: value, onChange: _busy ? (_) {} : onChange),
+        ],
+      ),
+    );
+  }
+}

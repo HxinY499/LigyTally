@@ -48,6 +48,8 @@ class ScheduledSummary {
 abstract class SummaryNotificationClient {
   Future<bool> requestPermission();
 
+  Future<bool> hasPermission();
+
   Future<void> openSettings();
 
   /// 用这一批替换尚未发出的总结。已经出现在通知栏里的保留。
@@ -189,7 +191,8 @@ class SummaryNotificationScheduler {
   final DateTime Function() _clock;
   Future<void> _tail = Future<void>.value();
 
-  Future<void> refresh() => _enqueue(_schedule);
+  Future<void> refresh({Set<SummaryKind>? kinds}) =>
+      _enqueue(() => _schedule(kinds));
 
   Future<void> clear() => _enqueue(client.clearPending);
 
@@ -199,9 +202,15 @@ class SummaryNotificationScheduler {
     return run;
   }
 
-  Future<void> _schedule() async {
+  Future<void> _schedule(Set<SummaryKind>? kinds) async {
+    final allowed = kinds ?? SummaryKind.values.toSet();
+    if (allowed.isEmpty) {
+      await client.clearPending();
+      return;
+    }
     final items = <ScheduledSummary>[];
     for (final slot in planSummarySlots(_clock())) {
+      if (!allowed.contains(slot.kind)) continue;
       final summary = await database.summaryIn(slot.range);
       String? topExpense;
       if (summary.expenseCents > 0) {

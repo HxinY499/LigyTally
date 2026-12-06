@@ -29,6 +29,7 @@ class AiModelSpec {
     required this.platform,
     required this.acceptsImages,
     required this.thinkingAlwaysOn,
+    this.contextTokens,
   });
 
   final String id;
@@ -37,6 +38,9 @@ class AiModelSpec {
 
   /// 官方不允许关掉思考。界面上的「关」会按最低强度发送，避免请求直接失败。
   final bool thinkingAlwaysOn;
+
+  /// 官方文档写明的上下文长度。没写明的模型不显示占用比例。
+  final int? contextTokens;
 }
 
 const kAiPlatforms = <AiPlatformSpec>[
@@ -73,36 +77,42 @@ const kAiModels = <AiModelSpec>[
     platform: AiPlatform.deepseek,
     acceptsImages: true,
     thinkingAlwaysOn: false,
+    contextTokens: 1000000,
   ),
   AiModelSpec(
     id: 'deepseek-v4-pro',
     platform: AiPlatform.deepseek,
     acceptsImages: false,
     thinkingAlwaysOn: false,
+    contextTokens: 1000000,
   ),
   AiModelSpec(
     id: 'glm-5.3',
     platform: AiPlatform.glm,
     acceptsImages: false,
     thinkingAlwaysOn: true,
+    contextTokens: 1000000,
   ),
   AiModelSpec(
     id: 'glm-5.3-flash',
     platform: AiPlatform.glm,
     acceptsImages: true,
     thinkingAlwaysOn: true,
+    contextTokens: 1000000,
   ),
   AiModelSpec(
     id: 'kimi-k3.1-pro',
     platform: AiPlatform.kimi,
     acceptsImages: true,
     thinkingAlwaysOn: true,
+    contextTokens: 1048576,
   ),
   AiModelSpec(
     id: 'kimi-k3.1-pro-highspeed',
     platform: AiPlatform.kimi,
     acceptsImages: true,
     thinkingAlwaysOn: true,
+    contextTokens: 1048576,
   ),
   AiModelSpec(
     id: 'kimi-k3',

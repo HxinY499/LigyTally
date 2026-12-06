@@ -34,7 +34,7 @@ void main() {
     await store.writeActiveThreadId('second');
     expect(await store.readActiveThreadId(), 'second');
 
-    await store.delete('second');
+    await store.deleteAll(['second', 'missing']);
     expect(await store.listThreads(), hasLength(1));
     expect(await store.load('second'), isNull);
     expect(await store.readActiveThreadId(), isNull);

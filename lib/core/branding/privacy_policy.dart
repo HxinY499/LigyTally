@@ -41,8 +41,8 @@ const kPrivacyPolicySections = <PrivacySection>[
   ),
   PrivacySection(
     '通知',
-    '可选。只有你打开「记账总结通知」时，才会向系统申请通知权限，'
-        '并在本机发送每日、每周、每月的收支总结。'
+    '可选。只有你打开「记账总结通知」里的日总结、周总结或月总结时，'
+        '才会向系统申请通知权限，并在本机发送对应的收支总结。'
         '总结内容只来自这台手机上的账单，不会上传。',
   ),
   PrivacySection(
@@ -60,15 +60,16 @@ const kPrivacyPolicySections = <PrivacySection>[
         '或片段，以及当前时间会通过 HTTPS 直接发送给 DeepSeek 的 API；'
         '图片、位置和备份不会发送。DeepSeek 可能按其隐私政策处理这些数据，'
         '详情见 https://cdn.deepseek.com/policies/zh-CN/deepseek-privacy-policy.html。'
-        'AI 对话记录保存在本机，可在会话列表删除；关闭 AI 或卸载应用后，'
+        'AI 对话记录和你让 AI 记住的习惯都只保存在本机。习惯会随之后的 AI 请求发送，'
+        '可在对话里让 AI 修改或忘掉。对话可在会话列表删除；关闭 AI 或卸载应用后，'
         '手动记账功能不受影响。',
   ),
   PrivacySection(
     '不会做的事',
     '不注册账号，不做广告，不接统计分析 SDK，'
         '不把账单、图片、位置或备份上传到本应用的服务器，也不出售数据。'
-        '只有你主动使用 AI 助手时，才会把本次问题所需的账单摘要或片段'
-        '发送给 DeepSeek；不会发送图片、位置或备份。',
+        '只有你主动使用 AI 助手时，才会把本次问题所需的账单摘要或片段，'
+        '以及你让 AI 记住的习惯，发送给当前使用的模型服务；不会发送图片、位置或备份。',
   ),
   PrivacySection(
     '权限随时可关',

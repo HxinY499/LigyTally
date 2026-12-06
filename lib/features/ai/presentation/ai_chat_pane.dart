@@ -7,8 +7,13 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../application/ai_message_share.dart';
+import '../application/ai_context_usage.dart';
+import '../application/ai_platform.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_composer_bar.dart';
+import 'ai_context_usage_button.dart';
+import 'ai_message_share.dart';
 import 'ai_turn_body.dart';
 import 'ai_turn_label.dart';
 
@@ -182,14 +187,32 @@ class _AiChatPaneState extends State<AiChatPane> {
             ),
           ),
           _ComposerDock(
-            child: AiComposerBar(
-              controller: widget.controller,
-              hintText: widget.hintText,
-              onPickAttachment: widget.onPickAttachment,
-              model: widget.model,
-              onPickModel: widget.onPickModel,
-              reasoningLabel: widget.reasoningLabel,
-              onPickReasoning: widget.onPickReasoning,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ListenableBuilder(
+                  listenable: widget.controller,
+                  builder: (context, _) {
+                    final usage = latestTurnUsage(widget.controller.messages);
+                    if (usage == null) return const SizedBox.shrink();
+                    return AiContextUsageButton(
+                      usage: usage,
+                      contextTokens: aiModelById(
+                        widget.model ?? '',
+                      )?.contextTokens,
+                    );
+                  },
+                ),
+                AiComposerBar(
+                  controller: widget.controller,
+                  hintText: widget.hintText,
+                  onPickAttachment: widget.onPickAttachment,
+                  model: widget.model,
+                  onPickModel: widget.onPickModel,
+                  reasoningLabel: widget.reasoningLabel,
+                  onPickReasoning: widget.onPickReasoning,
+                ),
+              ],
             ),
           ),
         ],
@@ -261,7 +284,16 @@ class _AiChatPaneState extends State<AiChatPane> {
             startedAt: live,
           );
         }
-        return AiMessageBubble(key: ValueKey(message.id), message: message);
+        final shareable =
+            message.status != AiMessageStatus.streaming &&
+            userMessageIsShareable(message);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            AiMessageBubble(key: ValueKey(message.id), message: message),
+            if (shareable) AiMessageShareButton.user(message: message),
+          ],
+        );
       },
     );
 

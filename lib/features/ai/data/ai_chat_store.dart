@@ -85,14 +85,21 @@ class PrefsChatThreadStore implements ChatThreadStore {
   }
 
   @override
-  Future<void> delete(String id) async {
+  Future<void> delete(String id) => deleteAll([id]);
+
+  Future<void> deleteAll(Iterable<String> ids) async {
+    final targets = ids.toSet();
+    if (targets.isEmpty) return;
     final prefs = await _prefs;
-    await prefs.remove(_threadKey(id));
-    await prefs.remove('${_threadKey(id)}.corrupted');
+    for (final id in targets) {
+      await prefs.remove(_threadKey(id));
+      await prefs.remove('${_threadKey(id)}.corrupted');
+    }
     final threads = await _readIndex(prefs)
-      ..removeWhere((thread) => thread.id == id);
+      ..removeWhere((thread) => targets.contains(thread.id));
     await _writeIndex(prefs, threads);
-    if (prefs.getString(_activeKey) == id) {
+    final active = prefs.getString(_activeKey);
+    if (active != null && targets.contains(active)) {
       await prefs.remove(_activeKey);
     }
   }

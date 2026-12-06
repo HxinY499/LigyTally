@@ -40,12 +40,15 @@ class FlutterSummaryNotificationClient implements SummaryNotificationClient {
   }
 
   @override
-  Future<bool> requestPermission() async {
+  Future<bool> hasPermission() async {
     await _ensureReady();
-    final android = _android;
-    if (android == null) return false;
-    if (await android.areNotificationsEnabled() == true) return true;
-    return await android.requestNotificationsPermission() == true;
+    return await _android?.areNotificationsEnabled() == true;
+  }
+
+  @override
+  Future<bool> requestPermission() async {
+    if (await hasPermission()) return true;
+    return await _android?.requestNotificationsPermission() == true;
   }
 
   @override

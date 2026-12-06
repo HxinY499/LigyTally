@@ -110,7 +110,10 @@ class DeepSeekProvider implements LlmProvider {
         final response = await _client.send(build()).timeout(timeout);
         if (response.statusCode == 200) return response;
         final body = await response.stream.bytesToString();
-        final error = llmExceptionFor(response.statusCode, '$errorLabel: $body');
+        final error = llmExceptionFor(
+          response.statusCode,
+          '$errorLabel: $body',
+        );
         final retryable =
             response.statusCode == 429 || response.statusCode >= 500;
         if (!retryable || attempt == maxRetries) throw error;
@@ -234,12 +237,20 @@ class DeepSeekProvider implements LlmProvider {
 /// 在 OpenAI 块解析之上补上 DeepSeek 的 `reasoning_content`。
 class DeepSeekChunkParser {
   final OpenAiChunkParser _inner = OpenAiChunkParser();
+  Map<String, Object?>? _usage;
 
   String get messageId => _inner.messageId;
 
-  List<AiStreamEvent> finalize() => _inner.finalize();
+  List<AiStreamEvent> finalize() {
+    return [
+      for (final event in _inner.finalize())
+        if (event is MessageFinished) _withCacheHit(event) else event,
+    ];
+  }
 
   List<AiStreamEvent> parse(Map<String, Object?> chunk) {
+    final usage = chunk['usage'];
+    if (usage is Map) _usage = usage.cast<String, Object?>();
     final events = _inner.parse(chunk);
     final reasoning = _reasoningText(chunk);
     if (reasoning == null) return events;
@@ -263,6 +274,32 @@ class DeepSeekChunkParser {
       out.add(event);
     }
     return out;
+  }
+
+  MessageFinished _withCacheHit(MessageFinished event) {
+    final usage = event.usage;
+    final hit = _int(_usage?['prompt_cache_hit_tokens']);
+    if (usage == null || usage.cachedInputTokens != null || hit == null) {
+      return event;
+    }
+    return MessageFinished(
+      messageId: event.messageId,
+      reason: event.reason,
+      usage: AiUsage(
+        inputTokens: usage.inputTokens,
+        outputTokens: usage.outputTokens,
+        cachedInputTokens: hit,
+        cacheCreationTokens: usage.cacheCreationTokens,
+        reasoningTokens: usage.reasoningTokens,
+        totalTokens: usage.totalTokens,
+      ),
+    );
+  }
+
+  static int? _int(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.round();
+    return null;
   }
 
   static String? _reasoningText(Map<String, Object?> chunk) {

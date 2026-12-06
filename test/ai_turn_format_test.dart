@@ -1,5 +1,6 @@
 import 'package:flutter_ai_client/flutter_ai_client.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ligy_tally/features/ai/application/ai_context_usage.dart';
 import 'package:ligy_tally/features/ai/application/ai_settings.dart';
 import 'package:ligy_tally/features/ai/application/ai_turn_format.dart';
 import 'package:ligy_tally/features/ai/application/deepseek_provider.dart';
@@ -187,9 +188,7 @@ void main() {
     ];
 
     // 标记在中间：前后都是正文，卡片夹在中间。
-    final middle = splitAnswerBlocks(
-      '上午这笔是：\n<bills>["t1"]</bills>\n下午还有一笔。',
-    );
+    final middle = splitAnswerBlocks('上午这笔是：\n<bills>["t1"]</bills>\n下午还有一笔。');
     expect(texts(middle), ['上午这笔是：', '下午还有一笔。']);
     expect(cards(middle), [
       ['t1'],
@@ -289,5 +288,60 @@ void main() {
     });
     expect(followed, hasLength(1));
     expect(followed.single, isA<TextDelta>());
+  });
+
+  test('DeepSeek 结束块上的 usage 记到这条回复', () {
+    final parser = DeepSeekChunkParser();
+    parser.parse({
+      'id': 'm1',
+      'choices': [
+        {
+          'delta': {'content': ''},
+          'finish_reason': 'stop',
+        },
+      ],
+      'usage': {
+        'prompt_tokens': 1000,
+        'completion_tokens': 20,
+        'total_tokens': 1020,
+        'prompt_tokens_details': {'cached_tokens': 600},
+        'prompt_cache_hit_tokens': 600,
+      },
+    });
+
+    final finished = parser.finalize().whereType<MessageFinished>().single;
+    expect(finished.usage?.inputTokens, 1000);
+    expect(finished.usage?.outputTokens, 20);
+    expect(finished.usage?.resolvedTotal, 1020);
+    expect(finished.usage?.cachedInputTokens, 600);
+    expect(cacheMissTokens(finished.usage!), 400);
+    expect(occupiedTokens(finished.usage!), 1020);
+    expect(formatContextShare(1020, 1000000), '0.10%');
+  });
+
+  test('只有 prompt_cache_hit_tokens 时也记成缓存命中', () {
+    final parser = DeepSeekChunkParser();
+    parser.parse({
+      'id': 'm1',
+      'choices': [
+        {
+          'delta': {'content': ''},
+          'finish_reason': 'stop',
+        },
+      ],
+      'usage': {
+        'prompt_tokens': 1000,
+        'completion_tokens': 20,
+        'total_tokens': 1020,
+        'prompt_cache_hit_tokens': 600,
+        'prompt_cache_miss_tokens': 400,
+        'completion_tokens_details': {'reasoning_tokens': 12},
+      },
+    });
+
+    final usage = parser.finalize().whereType<MessageFinished>().single.usage!;
+    expect(usage.cachedInputTokens, 600);
+    expect(cacheMissTokens(usage), 400);
+    expect(usage.reasoningTokens, 12);
   });
 }

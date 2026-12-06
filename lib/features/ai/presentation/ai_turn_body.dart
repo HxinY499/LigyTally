@@ -6,11 +6,12 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../application/ai_message_share.dart';
 import '../application/ai_turn_format.dart';
-import 'ai_chart_card.dart';
+import 'ai_answer_blocks.dart';
 import 'ai_downward_reveal.dart';
+import 'ai_message_share.dart';
 import 'ai_tool_row.dart';
-import 'ai_transaction_cards.dart';
 import 'ai_turn_label.dart';
 
 /// 一轮助手回复。
@@ -36,14 +37,9 @@ class AiTurnBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final content = splitAssistantTurn(turn);
-    // <bills> 标记出现在正文哪儿，卡片就渲染在哪儿。
-    final blocks = content.answer == null
-        ? const <AiAnswerBlock>[]
-        : splitAnswerBlocks(content.answer!.text);
     final copyText = content.answer?.text.trim() ?? '';
     final streaming =
-        working &&
-        content.answerMessage?.status == AiMessageStatus.streaming;
+        working && content.answerMessage?.status == AiMessageStatus.streaming;
     final theme = AiThemeExtension.of(context);
     return DefaultTextStyle.merge(
       style: theme.textStyle.copyWith(color: theme.assistantTextColor),
@@ -61,29 +57,18 @@ class AiTurnBody extends StatelessWidget {
                 working: working,
                 hasAnswer: content.answer != null,
               ),
-            for (final block in blocks)
-              switch (block) {
-                AiAnswerTextBlock(:final text) => _AnswerText(
-                  text: text,
-                  streaming: streaming,
-                ),
-                AiAnswerBillsBlock(:final ids) => Padding(
-                  key: ValueKey('bills-${ids.join(',')}'),
-                  padding: const EdgeInsets.only(top: 4, bottom: 8),
-                  child: AiTransactionCards(ids: ids),
-                ),
-                AiAnswerChartBlock(:final spec) => Padding(
-                  key: ValueKey('chart-${spec.identityKey}'),
-                  padding: const EdgeInsets.only(top: 6, bottom: 10),
-                  child: AiChartCard(spec: spec),
-                ),
-              },
+            if (content.answer != null)
+              AiAnswerBlocks(text: content.answer!.text, streaming: streaming),
             if (!working && copyText.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
-                  children: [_CopyAnswerButton(text: copyText)],
+                  children: [
+                    _CopyAnswerButton(text: copyText),
+                    if (answerIsShareable(copyText))
+                      AiMessageShareButton.answer(answer: copyText),
+                  ],
                 ),
               ),
           ],
@@ -315,19 +300,6 @@ class _ThinkingBlockState extends State<_ThinkingBlock> {
         ),
       ],
     );
-  }
-}
-
-class _AnswerText extends StatelessWidget {
-  const _AnswerText({required this.text, required this.streaming});
-
-  final String text;
-  final bool streaming;
-
-  @override
-  Widget build(BuildContext context) {
-    if (text.trim().isEmpty) return const SizedBox.shrink();
-    return const MarkdownTextRenderer().render(text, isStreaming: streaming);
   }
 }
 

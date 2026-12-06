@@ -455,3 +455,14 @@ void _appendText(List<AiAnswerBlock> blocks, String raw) {
   if (text.isEmpty) return;
   blocks.add(AiAnswerTextBlock(text));
 }
+
+/// 拿掉账单、图表标记后还能直接发出去的正文。
+String? plainAnswerText(String raw) {
+  final stripped = raw.replaceAll(_inlineTag, '\n');
+  final cut = _unclosedTagOffset(stripped);
+  final visible = (cut >= 0 ? stripped.substring(0, cut) : stripped)
+      .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+      .trim();
+  if (visible.isEmpty) return null;
+  return visible;
+}

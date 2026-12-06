@@ -160,6 +160,25 @@ void main() {
     expect(client.cleared, 1);
     expect(client.items, isEmpty);
   });
+
+  test('只排打开的周期', () async {
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    final client = _FakeClient();
+    final scheduler = SummaryNotificationScheduler(
+      database: database,
+      client: client,
+      clock: () => DateTime(2026, 12, 2, 10),
+    );
+
+    await scheduler.refresh(kinds: {SummaryKind.day});
+
+    expect(client.items, isNotEmpty);
+    expect(
+      client.items.every((item) => item.title == '日总结'),
+      isTrue,
+    );
+  });
 }
 
 class _FakeClient implements SummaryNotificationClient {
@@ -179,6 +198,9 @@ class _FakeClient implements SummaryNotificationClient {
   Future<void> replace(List<ScheduledSummary> next) async {
     items = next;
   }
+
+  @override
+  Future<bool> hasPermission() async => true;
 
   @override
   Future<bool> requestPermission() async => true;

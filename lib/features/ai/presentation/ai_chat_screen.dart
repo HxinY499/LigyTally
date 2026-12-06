@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
@@ -300,49 +301,56 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         },
         onDelete: (thread) {
           Navigator.of(sheetContext).pop();
-          unawaited(_deleteThread(thread));
+          unawaited(_deleteThreads([thread]));
         },
+        onDeleteMany: _deleteThreads,
       ),
     );
   }
 
-  Future<void> _deleteThread(ChatThread thread) async {
+  /// 删掉这些会话。当前会话在其中时先卸掉 controller，避免删完又被写回。
+  ///
+  /// 返回是否真的删了，会话列表据此收起多选。
+  Future<bool> _deleteThreads(List<ChatThread> threads) async {
+    if (threads.isEmpty || !mounted) return false;
     final confirmed = await showAppConfirmDialog(
       context,
-      message: '删除会话「${thread.title}」？账单数据不会被删除。',
+      message: threads.length == 1
+          ? '删除会话「${threads.single.title}」？账单数据不会被删除。'
+          : '删除这 ${threads.length} 个会话？账单数据不会被删除。',
       confirmLabel: '删除会话',
     );
-    if (!confirmed || !mounted) return;
-    final deletingActive = thread.id == _threadId;
-    // 先停掉并关闭当前 controller，再删存储；否则 attachStore 的
-    // detach 会在删除之后把当前会话又写回来。
+    if (!confirmed || !mounted) return false;
+    final ids = threads.map((thread) => thread.id).toSet();
+    final deletingActive = _threadId != null && ids.contains(_threadId);
     if (deletingActive) {
       _disposeSession();
       if (mounted) setState(() => _loading = true);
     }
     try {
-      await _store.delete(thread.id);
+      await _store.deleteAll(ids);
     } on Object catch (error) {
-      if (!mounted) return;
+      if (!mounted) return false;
       showAppToast(
         context,
         message: '删除会话失败：$error',
         level: AppToastLevel.error,
       );
       await _initialize();
-      return;
+      return false;
     }
-    if (!mounted) return;
+    if (!mounted) return true;
     if (deletingActive) {
-      final threads = await _store.listThreads();
-      if (threads.isNotEmpty) {
-        await _openThread(threads.first.id);
+      final remaining = await _store.listThreads();
+      if (remaining.isNotEmpty) {
+        await _openThread(remaining.first.id);
       } else {
         await _newConversation();
       }
     } else {
       await _refreshThreads();
     }
+    return true;
   }
 
   String _friendlyError(Object error) {
@@ -769,18 +777,72 @@ class _AiWelcome extends StatelessWidget {
 ///
 /// 只负责展示和回调；删除确认、切换会话、创建会话都由页面状态层处理，
 /// 避免浮层关闭后还在操作已经卸载的 context。
-class _ConversationSheet extends StatelessWidget {
+class _ConversationSheet extends StatefulWidget {
   const _ConversationSheet({
     required this.threads,
     required this.activeId,
     required this.onSelect,
     required this.onDelete,
+    required this.onDeleteMany,
   });
 
   final List<ChatThread> threads;
   final String? activeId;
   final ValueChanged<ChatThread> onSelect;
   final ValueChanged<ChatThread> onDelete;
+  final Future<bool> Function(List<ChatThread> threads) onDeleteMany;
+
+  @override
+  State<_ConversationSheet> createState() => _ConversationSheetState();
+}
+
+class _ConversationSheetState extends State<_ConversationSheet> {
+  late final List<ChatThread> _threads = List.of(widget.threads);
+  final _selected = <String>{};
+  var _selecting = false;
+  var _busy = false;
+
+  bool get _allSelected =>
+      _threads.isNotEmpty && _selected.length == _threads.length;
+
+  void _toggle(ChatThread thread) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selected.add(thread.id)) _selected.remove(thread.id);
+    });
+  }
+
+  void _toggleAll() {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_allSelected) {
+        _selected.clear();
+      } else {
+        _selected
+          ..clear()
+          ..addAll(_threads.map((thread) => thread.id));
+      }
+    });
+  }
+
+  Future<void> _deleteSelected() async {
+    final chosen = [
+      for (final thread in _threads)
+        if (_selected.contains(thread.id)) thread,
+    ];
+    if (chosen.isEmpty || _busy) return;
+    setState(() => _busy = true);
+    final deleted = await widget.onDeleteMany(chosen);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      if (!deleted) return;
+      final ids = chosen.map((thread) => thread.id).toSet();
+      _threads.removeWhere((thread) => ids.contains(thread.id));
+      _selected.clear();
+      if (_threads.isEmpty) _selecting = false;
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -805,22 +867,60 @@ class _ConversationSheet extends StatelessWidget {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(
-                    '会话',
-                    style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: colors.ink,
-                    ),
-                  ),
-                ),
+                padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                child: _selecting
+                    ? Row(
+                        children: [
+                          _SheetTextButton(
+                            label: _allSelected ? '取消全选' : '全选',
+                            onTap: _busy ? null : _toggleAll,
+                          ),
+                          Expanded(
+                            child: Text(
+                              '已选择 ${_selected.length}',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: colors.ink,
+                              ),
+                            ),
+                          ),
+                          _SheetTextButton(
+                            label: '取消',
+                            onTap: _busy
+                                ? null
+                                : () => setState(() {
+                                    _selecting = false;
+                                    _selected.clear();
+                                  }),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              '会话',
+                              style: TextStyle(
+                                fontSize: 20,
+                                fontWeight: FontWeight.w700,
+                                color: colors.ink,
+                              ),
+                            ),
+                          ),
+                          if (_threads.isNotEmpty)
+                            _SheetTextButton(
+                              label: '选择',
+                              onTap: () => setState(() => _selecting = true),
+                            ),
+                        ],
+                      ),
               ),
               Divider(height: 1, thickness: 1, color: colors.lineSoft),
               Expanded(
-                child: threads.isEmpty
+                child: _threads.isEmpty
                     ? Center(
                         child: Text(
                           '还没有会话',
@@ -829,7 +929,7 @@ class _ConversationSheet extends StatelessWidget {
                       )
                     : ListView.separated(
                         padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: threads.length,
+                        itemCount: _threads.length,
                         separatorBuilder: (context, index) => Divider(
                           height: 1,
                           thickness: 1,
@@ -838,19 +938,41 @@ class _ConversationSheet extends StatelessWidget {
                           color: colors.lineSoft,
                         ),
                         itemBuilder: (context, index) {
-                          final thread = threads[index];
-                          final active = thread.id == activeId;
+                          final thread = _threads[index];
+                          final active = thread.id == widget.activeId;
+                          final selected = _selected.contains(thread.id);
                           return InkWell(
-                            onTap: () => onSelect(thread),
+                            onTap: () {
+                              if (_selecting) {
+                                _toggle(thread);
+                              } else {
+                                widget.onSelect(thread);
+                              }
+                            },
+                            onLongPress: _selecting
+                                ? null
+                                : () {
+                                    HapticFeedback.selectionClick();
+                                    setState(() {
+                                      _selecting = true;
+                                      _selected.add(thread.id);
+                                    });
+                                  },
                             child: Container(
-                              color: active ? colors.primarySoft : null,
+                              color: _selecting
+                                  ? (selected ? colors.primarySoft : null)
+                                  : (active ? colors.primarySoft : null),
                               padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
                               child: Row(
                                 children: [
                                   Icon(
-                                    FLucideIcons.messageSquare,
+                                    _selecting
+                                        ? (selected
+                                              ? FLucideIcons.squareCheck
+                                              : FLucideIcons.square)
+                                        : FLucideIcons.messageSquare,
                                     size: 20,
-                                    color: active
+                                    color: (_selecting ? selected : active)
                                         ? colors.primary
                                         : colors.inactive,
                                   ),
@@ -885,7 +1007,7 @@ class _ConversationSheet extends StatelessWidget {
                                       ],
                                     ),
                                   ),
-                                  if (active)
+                                  if (!_selecting && active)
                                     Padding(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 6,
@@ -896,16 +1018,17 @@ class _ConversationSheet extends StatelessWidget {
                                         color: colors.primary,
                                       ),
                                     ),
-                                  IconButton(
-                                    onPressed: () => onDelete(thread),
-                                    tooltip: '删除会话',
-                                    visualDensity: VisualDensity.compact,
-                                    icon: Icon(
-                                      FLucideIcons.trash2,
-                                      size: 18,
-                                      color: colors.inactive,
+                                  if (!_selecting)
+                                    IconButton(
+                                      onPressed: () => widget.onDelete(thread),
+                                      tooltip: '删除会话',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        FLucideIcons.trash2,
+                                        size: 18,
+                                        color: colors.inactive,
+                                      ),
                                     ),
-                                  ),
                                 ],
                               ),
                             ),
@@ -913,7 +1036,56 @@ class _ConversationSheet extends StatelessWidget {
                         },
                       ),
               ),
+              if (_selecting)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colors.danger,
+                        disabledBackgroundColor: colors.line,
+                        foregroundColor: Colors.white,
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: _selected.isEmpty || _busy
+                          ? null
+                          : () => unawaited(_deleteSelected()),
+                      child: Text(
+                        _selected.isEmpty ? '删除' : '删除 ${_selected.length}',
+                      ),
+                    ),
+                  ),
+                ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetTextButton extends StatelessWidget {
+  const _SheetTextButton({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 15.5,
+            fontWeight: FontWeight.w600,
+            color: onTap == null ? colors.inactive : colors.primary,
           ),
         ),
       ),

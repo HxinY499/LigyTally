@@ -10,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../settings/presentation/settings_widgets.dart';
 import '../application/ai_settings.dart';
+import '../data/ai_memory_store.dart';
 import 'ai_platform_logo.dart';
 
 /// 各官方平台的 BYOK 设置页。
@@ -28,6 +29,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     for (final platform in AiPlatform.values) platform: TextEditingController(),
   };
   AiSettings? _settings;
+  String _memoryParagraph = '';
   String _model = kDeepSeekDefaultModel;
   AiReasoningEffort _reasoning = AiReasoningEffort.fallback;
   bool _loading = true;
@@ -56,11 +58,13 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
     });
     try {
       final value = await ref.read(aiSettingsProvider.future);
+      final memory = await AiMemoryStore().read();
       if (!mounted) return;
       setState(() {
         _settings = value;
         _model = value.model;
         _reasoning = value.reasoning;
+        _memoryParagraph = memory.paragraph;
         _loading = false;
       });
     } on Object catch (error) {
@@ -361,6 +365,25 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                     ),
                   ),
                 ),
+                if (_memoryParagraph.isNotEmpty) ...[
+                  const SizedBox(height: 18),
+                  const SectionLabel('记忆'),
+                  SettingsCard(
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                        child: Text(
+                          _memoryParagraph,
+                          style: TextStyle(
+                            fontSize: 15,
+                            height: 1.5,
+                            color: colors.ink,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ],
           ),
