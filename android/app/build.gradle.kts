@@ -26,10 +26,13 @@ if (isReleaseTask && !hasReleaseSigning) {
 
 android {
     namespace = "com.ligy.ligy_tally"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications 23 按 Android SDK 37 编译。
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // 定时通知在旧版 Android 上要用 java.time，必须打开 desugar。
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -95,6 +98,10 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {

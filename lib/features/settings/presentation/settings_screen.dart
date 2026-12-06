@@ -10,6 +10,8 @@ import '../../../core/location/location_platform.dart';
 import '../../../core/location/location_service.dart';
 import '../../../core/preferences/auto_location.dart';
 import '../../../core/preferences/quick_tally_mode.dart';
+import '../../../core/preferences/summary_notifications.dart';
+import '../../../core/summary/summary_notification_sync.dart';
 import '../../../core/storage/storage_usage.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/update/update_controller.dart';
@@ -41,6 +43,7 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   _SettingsBusy? _busy;
   bool _locationBusy = false;
+  bool _summaryBusy = false;
 
   @override
   void didUpdateWidget(SettingsScreen oldWidget) {
@@ -191,6 +194,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     }
   }
 
+  Future<void> _setSummaryNotifications(bool enabled) async {
+    final sync = ref.read(summaryNotificationSyncProvider);
+    if (!enabled) {
+      await sync.turnOff();
+      return;
+    }
+    if (_summaryBusy) return;
+    setState(() => _summaryBusy = true);
+    try {
+      final message = await sync.turnOn();
+      if (!mounted || message == null) return;
+      _showMessage(message, level: AppToastLevel.error);
+    } finally {
+      if (mounted) setState(() => _summaryBusy = false);
+    }
+  }
+
   void _showMessage(
     String message, {
     AppToastLevel level = AppToastLevel.info,
@@ -281,6 +301,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             value: ref.watch(autoLocationProvider),
                             onChange: (value) {
                               unawaited(_setAutoLocation(value));
+                            },
+                          ),
+                  ),
+                  SettingsItem(
+                    icon: FLucideIcons.bell,
+                    title: '记账总结通知',
+                    subtitle: '每天、每周日、每月最后一天 21:00 各发一条',
+                    trailing: _summaryBusy
+                        ? const RowSpinner()
+                        : AppSwitch(
+                            value: ref.watch(summaryNotificationsProvider),
+                            onChange: (value) {
+                              unawaited(_setSummaryNotifications(value));
                             },
                           ),
                   ),

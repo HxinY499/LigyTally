@@ -14,7 +14,7 @@ class PrivacySection {
   final String body;
 }
 
-const kPrivacyPolicyUpdatedAt = '2026年10月19日';
+const kPrivacyPolicyUpdatedAt = '2026年12月6日';
 
 const kPrivacyPolicySections = <PrivacySection>[
   PrivacySection(
@@ -38,6 +38,12 @@ const kPrivacyPolicySections = <PrivacySection>[
     '相机与照片',
     '只有你主动拍照或从相册选图当账单附件时，才会使用相机或系统照片选择器。'
         '图片会在本地重新编码并去掉 EXIF、GPS 等元数据，然后只存在应用私有目录。',
+  ),
+  PrivacySection(
+    '通知',
+    '可选。只有你打开「记账总结通知」时，才会向系统申请通知权限，'
+        '并在本机发送每日、每周、每月的收支总结。'
+        '总结内容只来自这台手机上的账单，不会上传。',
   ),
   PrivacySection(
     '网络',
@@ -66,7 +72,7 @@ const kPrivacyPolicySections = <PrivacySection>[
   ),
   PrivacySection(
     '权限随时可关',
-    '定位、相机、相册都可以在系统设置里收回。'
+    '定位、相机、相册和通知都可以在系统设置里收回。'
         '关掉后，对应功能不可用，已保存在本地的记录不会因此被删。'
         '要删除全部数据，卸载应用即可。',
   ),

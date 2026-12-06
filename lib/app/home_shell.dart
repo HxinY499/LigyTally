@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,6 +7,7 @@ import 'package:forui/forui.dart';
 
 import '../core/appearance/appearance.dart';
 import '../core/preferences/quick_tally_mode.dart';
+import '../core/summary/summary_notification_sync.dart';
 import '../core/theme/app_motion.dart';
 import '../core/theme/app_theme.dart';
 import '../features/ledger/application/providers.dart';
@@ -28,7 +31,8 @@ class HomeShell extends ConsumerStatefulWidget {
   ConsumerState<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends ConsumerState<HomeShell> {
+class _HomeShellState extends ConsumerState<HomeShell>
+    with WidgetsBindingObserver {
   static const _tabLedger = 0;
   static const _tabSettings = 3;
 
@@ -38,11 +42,21 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // 等首帧挂上 Navigator 再读偏好：开了快速记账就推记账页。
     // 只在本次挂载走一次，设置里中途打开开关不会立刻弹页。
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _openQuickTallyIfNeeded();
+      if (!mounted) return;
+      unawaited(_openQuickTallyIfNeeded());
+      unawaited(ref.read(summaryNotificationSyncProvider).start());
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(summaryNotificationSyncProvider).onResumed();
+    }
   }
 
   Future<void> _openQuickTallyIfNeeded() async {
@@ -53,6 +67,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();
   }

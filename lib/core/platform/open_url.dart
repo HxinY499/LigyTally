@@ -17,3 +17,14 @@ Future<bool> openExternalUrl(String url) async {
     return false;
   }
 }
+
+/// 打开本应用的系统通知设置。
+Future<void> openAppNotificationSettings() async {
+  try {
+    await _channel.invokeMethod<void>('openNotificationSettings');
+  } on PlatformException {
+    return;
+  } on MissingPluginException {
+    return;
+  }
+}

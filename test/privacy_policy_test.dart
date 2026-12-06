@@ -38,6 +38,7 @@ void main() {
     final body = kPrivacyPolicySections.map((s) => s.body).join();
     expect(body, contains('只保存在你这台手机'));
     expect(body, contains('定位'));
+    expect(body, contains('记账总结通知'));
     expect(body, contains('检查新版本'));
     expect(body, contains('不提供云端同步'));
   });
