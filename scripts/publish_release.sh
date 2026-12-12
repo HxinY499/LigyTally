@@ -1,4 +1,4 @@
-#!/bin/zsh
+#!/bin/bash
 
 set -euo pipefail
 
@@ -6,6 +6,7 @@ set -euo pipefail
 # notes 必须先给人看过；没确认之前不要跑这个脚本。
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+OS_NAME="$(uname -s)"
 BUCKET="ligy-tally-releases"
 
 # 清单和 APK 走**两个不同的域名**，不要合成一个常量。
@@ -36,7 +37,7 @@ if [[ "$NOTES" != $'## 更新内容'$'\n'* ]]; then
   echo "notes 第一行必须是 ## 更新内容" >&2
   exit 1
 fi
-if ! print -r -- "$NOTES" | grep -qE '^- '; then
+if ! printf '%s\n' "$NOTES" | grep -qE '^- '; then
   echo "notes 至少要有一条以 - 开头的更新内容" >&2
   exit 1
 fi
@@ -71,7 +72,23 @@ if [[ ! "$SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
   exit 1
 fi
 
-APK_SIZE="$(stat -f '%z' "$APK_PATH")"
+case "$OS_NAME" in
+  Darwin)
+    APK_SIZE="$(stat -f '%z' "$APK_PATH")"
+    ;;
+  Linux)
+    APK_SIZE="$(stat -c '%s' "$APK_PATH")"
+    ;;
+  *)
+    echo "不支持的系统: $OS_NAME" >&2
+    exit 1
+    ;;
+esac
+if [[ ! "$APK_SIZE" =~ ^[0-9]+$ ]]; then
+  echo "无法读取 APK 大小: $APK_PATH" >&2
+  exit 1
+fi
+
 APK_URL="$DOWNLOAD_BASE/$APK_NAME"
 
 python3 - "$MANIFEST_PATH" "$VERSION_NAME" "$APK_NAME" "$APK_URL" "$APK_SIZE" "$SHA256" "$NOTES" <<'PY'
