@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
@@ -29,6 +30,7 @@ class StatsPeriodSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final stats = StatsTokens.of(context);
     const values = StatisticsPeriod.values;
+    final duration = context.motion(StatsTokens.durTap);
     return Container(
       height: 40,
       padding: const EdgeInsets.all(4),
@@ -44,7 +46,7 @@ class StatsPeriodSelector extends StatelessWidget {
             children: [
               // 高亮滑块：跟随选中项平移。
               AnimatedPositioned(
-                duration: StatsTokens.durTap,
+                duration: duration,
                 curve: StatsTokens.curveEnter,
                 left: slotWidth * index,
                 top: 0,
@@ -78,17 +80,21 @@ class StatsPeriodSelector extends StatelessWidget {
                         },
                         child: Center(
                           child: AnimatedDefaultTextStyle(
-                            duration: StatsTokens.durTap,
-                            style: TextStyle(
+                            duration: duration,
+                            style: DefaultTextStyle.of(context).style.copyWith(
                               fontSize: 13,
+                              height: 1.2,
                               fontWeight: value == selected
-                                  ? FontWeight.w700
+                                  ? FontWeight.w600
                                   : FontWeight.w500,
                               color: value == selected
-                                  ? stats.primary
+                                  ? context.colors.action
                                   : stats.textMuted,
                             ),
-                            child: Text(value.label),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(value.label),
+                            ),
                           ),
                         ),
                       ),
@@ -149,7 +155,7 @@ class StatsOverviewCard extends StatelessWidget {
     // 各拼一份 decoration 会在以后调卡面时漂移。
     return HeroSurface(
       borderRadius: BorderRadius.circular(stats.radiusCard),
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 16),
+      padding: const EdgeInsets.fromLTRB(18, 10, 18, 16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -160,61 +166,57 @@ class StatsOverviewCard extends StatelessWidget {
             onPickRange: onPickRange,
             isCustom: window.period == StatisticsPeriod.custom,
           ),
-          const SizedBox(height: 14),
-          Row(
-            children: [
-              Text('本期支出', style: stats.heroLabel),
-              if (exclusionCaption.isNotEmpty) ...[
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    exclusionCaption,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: stats.heroLabel.copyWith(
-                      color: stats.onHeroTertiary,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
-          const SizedBox(height: 6),
-          // 大数字：加载中给骨架条，避免先渲染 ¥0.00 再跳到真实值
-          //（那一下跳变看着像数据出错）。
-          if (summary == null)
-            const _HeroBar(width: 168, height: AppText.moneyXl)
-          else
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
+          const SizedBox(height: 10),
+          // 环比跟随指标名，给长金额留出完整行宽。
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 26),
+            child: Row(
               children: [
-                Flexible(
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
+                Text('本期支出', style: stats.heroLabel),
+                const SizedBox(width: 8),
+                if (exclusionCaption.isEmpty)
+                  const Spacer()
+                else
+                  Expanded(
                     child: Text(
-                      _heroMoney(summary.expenseCents, grouped: grouped),
-                      maxLines: 1,
-                      style: stats.heroAmount,
+                      exclusionCaption,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: stats.heroLabel.copyWith(
+                        color: stats.onHeroTertiary,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: _DeltaBadge(
+                if (summary != null) ...[
+                  const SizedBox(width: 8),
+                  _DeltaBadge(
                     window: window,
                     grouped: grouped,
                     currentCents: summary.expenseCents,
                     previousCents: previous?.expenseCents,
                   ),
-                ),
+                ],
               ],
             ),
-          const SizedBox(height: 16),
-          Container(height: 1, color: stats.onHeroDivider),
-          const SizedBox(height: 14),
+          ),
+          const SizedBox(height: 2),
+          // 大数字：加载中给骨架条，避免先渲染 ¥0.00 再跳到真实值
+          //（那一下跳变看着像数据出错）。
+          if (summary == null)
+            const _HeroBar(width: 168, height: AppText.moneyXl)
+          else
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                _heroMoney(summary.expenseCents, grouped: grouped),
+                maxLines: 1,
+                style: stats.heroAmount,
+              ),
+            ),
+          Divider(height: 30, thickness: 0, color: stats.onHeroDivider),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: _HeroMiniStat(
@@ -224,7 +226,7 @@ class StatsOverviewCard extends StatelessWidget {
                       : _heroMoney(summary.incomeCents, grouped: grouped),
                 ),
               ),
-              const _HeroMiniDivider(),
+              const SizedBox(width: 12),
               Expanded(
                 child: _HeroMiniStat(
                   label: '净收支',
@@ -237,7 +239,7 @@ class StatsOverviewCard extends StatelessWidget {
                         ),
                 ),
               ),
-              const _HeroMiniDivider(),
+              const SizedBox(width: 12),
               Expanded(
                 child: _HeroMiniStat(
                   label: '日均支出',
@@ -336,16 +338,16 @@ class _RangeSwitcher extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: stats.onHeroPrimary,
-                      letterSpacing: 0.2,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: stats.onHeroPrimary,
+                      ),
                     ),
                   ),
                 ),
@@ -384,17 +386,17 @@ class _RangeArrow extends StatelessWidget {
     final stats = StatsTokens.of(context);
     final enabled = onTap != null;
     return Material(
-      color: enabled ? stats.onHeroFill : Colors.transparent,
+      type: MaterialType.transparency,
       shape: const CircleBorder(),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: SizedBox(
-          width: 32,
-          height: 32,
+          width: 36,
+          height: 36,
           child: Icon(
             icon,
-            size: 17,
+            size: 19,
             color: enabled
                 ? stats.onHeroPrimary
                 : stats.onHeroTertiary.withValues(alpha: 0.35),
@@ -545,7 +547,7 @@ class _DeltaExplain extends StatelessWidget {
             title,
             style: TextStyle(
               fontSize: 14,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
               height: 1.35,
               color: colors.ink,
             ),
@@ -673,7 +675,7 @@ class _BadgeShell extends StatelessWidget {
             text,
             style: TextStyle(
               fontSize: 11,
-              fontWeight: FontWeight.w700,
+              fontWeight: FontWeight.w600,
               color: color,
               letterSpacing: 0.1,
             ),
@@ -698,7 +700,7 @@ class _HeroMiniStat extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label, style: stats.heroLabel.copyWith(fontSize: 11)),
+        Text(label, style: stats.heroLabel),
         const SizedBox(height: 5),
         if (value == null)
           const _HeroBar(width: 56, height: 16)
@@ -709,20 +711,6 @@ class _HeroMiniStat extends StatelessWidget {
             child: Text(value!, maxLines: 1, style: stats.heroMini),
           ),
       ],
-    );
-  }
-}
-
-class _HeroMiniDivider extends StatelessWidget {
-  const _HeroMiniDivider();
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 1,
-      height: 26,
-      margin: const EdgeInsets.symmetric(horizontal: 10),
-      color: StatsTokens.of(context).onHeroDivider,
     );
   }
 }

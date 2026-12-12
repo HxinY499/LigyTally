@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/theme/app_theme.dart';
 import 'category_icon_view.dart';
 
 /// 分类图标的底座：淡色圆片 + 语义色图标。
@@ -23,9 +24,7 @@ import 'category_icon_view.dart';
 ///
 /// ## 图标色与底座色由调用点给
 ///
-/// 因为语义在调用点：账单行按收支给 `expense`/`expenseSoft`，记账页选择器按
-/// 当前收支侧给，统计页分类环比只能从图表调色板现算（那套色没有对应的
-/// `*Soft` 令牌）。本组件只负责「怎么画」，不猜「该是什么颜色」。
+/// 账单行用中性底，把收支色留给金额；分类选择器和图表则使用对应的选中色和图例色。
 class CategoryIconBadge extends StatelessWidget {
   const CategoryIconBadge({
     super.key,
@@ -36,6 +35,16 @@ class CategoryIconBadge extends StatelessWidget {
     this.side = BorderSide.none,
     this.selected = false,
   });
+
+  CategoryIconBadge.ledger({
+    super.key,
+    required this.iconKey,
+    required AppColors colors,
+    this.diameter = small,
+  }) : color = colors.muted,
+       background = colors.fill,
+       side = BorderSide.none,
+       selected = false;
 
   /// 一屏主内容里的底座：明细页账单行、记账页分类网格。
   static const large = 40.0;

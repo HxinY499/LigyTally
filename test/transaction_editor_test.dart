@@ -10,6 +10,7 @@ import 'package:ligy_tally/core/location/location_service.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
 import 'package:ligy_tally/features/ledger/presentation/transaction_editor.dart';
+import 'package:ligy_tally/shared/widgets/category_icon_badge.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 记账页「金额显示 + 键盘」合成一块输入面板后的三条硬性行为：
@@ -65,6 +66,26 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   }
+
+  testWidgets('单笔记账选中一级分类时，展开的子项不会全部高亮', (tester) async {
+    usePhoneViewport(tester);
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+    await pump(tester, database);
+    await tester.tap(find.text('餐饮'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final subcategory = find.descendant(
+      of: find.byKey(const ValueKey('category-expense_food_meals')),
+      matching: find.byType(CategoryIconBadge),
+    );
+    expect(tester.widget<CategoryIconBadge>(subcategory).selected, isFalse);
+    await tester.tap(find.text('三餐'));
+    await tester.pump();
+    expect(tester.widget<CategoryIconBadge>(subcategory).selected, isTrue);
+    await teardown(tester);
+  });
 
   group('金额显示与键盘合成一块面板', () {
     testWidgets('金额显示条在分类下方、紧贴键盘上方', (tester) async {

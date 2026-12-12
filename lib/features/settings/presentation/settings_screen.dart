@@ -335,6 +335,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   SettingsItem(
                     icon: FLucideIcons.paintbrush,
                     title: '外观',
+                    value: ref.watch(
+                      appearanceProvider.select(
+                        (config) =>
+                            matchedPreset(config)?.label ??
+                            config.themeMode.label,
+                      ),
+                    ),
+                    trailing: const AccentPreview(),
                     showChevron: true,
                     onTap: () => Navigator.of(context).push<void>(
                       MaterialPageRoute(

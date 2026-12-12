@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_message_share.dart';
 import '../application/ai_context_usage.dart';
@@ -67,7 +68,7 @@ class AiChatPane extends StatefulWidget {
   /// 非空时输入框左侧出现上传图片按钮。
   final Future<List<FilePart>> Function()? onPickAttachment;
 
-  /// 聚焦后出现在附件右边。不传就不显示。
+  /// 新会话或展开输入区时显示在附件右侧。
   final String? model;
   final VoidCallback? onPickModel;
 
@@ -149,18 +150,14 @@ class _AiChatPaneState extends State<AiChatPane> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scroll.hasClients) return;
       if (_scroll.position.pixels <= 1) return;
-      unawaited(
-        _scroll.animateTo(
-          0,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutCubic,
-        ),
-      );
+      _jumpToLatest();
     });
   }
 
   bool _onScroll(ScrollNotification notification) {
-    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
     final show = notification.metrics.pixels > 280;
     if (show != _showJump) setState(() => _showJump = show);
     return false;
@@ -168,42 +165,56 @@ class _AiChatPaneState extends State<AiChatPane> {
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
     return AiLocalizationsScope(
       strings: _zh,
       child: Column(
         children: [
           if (widget.banner != null) widget.banner!,
           Expanded(
-            child: Padding(
-              padding: EdgeInsets.only(
-                left: media.padding.left,
-                right: media.padding.right,
-              ),
-              child: ListenableBuilder(
-                listenable: widget.controller,
-                builder: (context, _) => _transcript(),
+            child: SafeArea(
+              top: false,
+              bottom: MediaQuery.viewInsetsOf(context).bottom == 0,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: LayoutBuilder(builder: _pane),
               ),
             ),
           ),
-          _ComposerDock(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ListenableBuilder(
-                  listenable: widget.controller,
-                  builder: (context, _) {
-                    final usage = latestTurnUsage(widget.controller.messages);
-                    if (usage == null) return const SizedBox.shrink();
-                    return AiContextUsageButton(
-                      usage: usage,
-                      contextTokens: aiModelById(
-                        widget.model ?? '',
-                      )?.contextTokens,
-                    );
-                  },
-                ),
-                AiComposerBar(
+        ],
+      ),
+    );
+  }
+
+  Widget _pane(BuildContext context, BoxConstraints constraints) {
+    return Column(
+      children: [
+        Expanded(
+          child: ListenableBuilder(
+            listenable: widget.controller,
+            builder: (context, _) => _transcript(),
+          ),
+        ),
+        // 把页头、错误条和系统键盘以外的实际空间传给输入区。
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListenableBuilder(
+                listenable: widget.controller,
+                builder: (context, _) {
+                  final usage = latestTurnUsage(widget.controller.messages);
+                  if (usage == null) return const SizedBox.shrink();
+                  return AiContextUsageButton(
+                    usage: usage,
+                    contextTokens: aiModelById(
+                      widget.model ?? '',
+                    )?.contextTokens,
+                  );
+                },
+              ),
+              Flexible(
+                child: AiComposerBar(
                   controller: widget.controller,
                   hintText: widget.hintText,
                   onPickAttachment: widget.onPickAttachment,
@@ -212,11 +223,11 @@ class _AiChatPaneState extends State<AiChatPane> {
                   reasoningLabel: widget.reasoningLabel,
                   onPickReasoning: widget.onPickReasoning,
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -238,7 +249,7 @@ class _AiChatPaneState extends State<AiChatPane> {
       physics: AlwaysScrollableScrollPhysics(
         parent: ScrollConfiguration.of(context).getScrollPhysics(context),
       ),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 2),
       itemCount: messages.length + (showLoader ? 1 : 0),
       itemBuilder: (context, index) {
         if (showLoader && index == 0) {
@@ -250,7 +261,7 @@ class _AiChatPaneState extends State<AiChatPane> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (started != null) AiTurnLabel(startedAt: started),
+                  AiTurnLabel(startedAt: started),
                   const AiLoader(),
                 ],
               ),
@@ -291,7 +302,10 @@ class _AiChatPaneState extends State<AiChatPane> {
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             AiMessageBubble(key: ValueKey(message.id), message: message),
-            if (shareable) AiMessageShareButton.user(message: message),
+            if (shareable)
+              AiMessageShareButton.user(message: message)
+            else
+              const SizedBox(height: 12),
           ],
         );
       },
@@ -304,16 +318,7 @@ class _AiChatPaneState extends State<AiChatPane> {
           // 把堆叠撑满视口。短对话若被收缩到内容高度，反向列表会贴着标题，
           // 而不是贴着输入框。
           const SizedBox.expand(),
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: list,
-              ),
-            ),
-          ),
+          Padding(padding: const EdgeInsets.only(top: 8), child: list),
           if (_showJump && messages.isNotEmpty)
             Positioned(
               left: 0,
@@ -328,12 +333,13 @@ class _AiChatPaneState extends State<AiChatPane> {
 
   void _jumpToLatest() {
     if (!_scroll.hasClients) return;
+    final duration = context.motion(const Duration(milliseconds: 220));
+    if (duration == Duration.zero) {
+      _scroll.jumpTo(0);
+      return;
+    }
     unawaited(
-      _scroll.animateTo(
-        0,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      ),
+      _scroll.animateTo(0, duration: duration, curve: Curves.easeOutCubic),
     );
   }
 }
@@ -356,38 +362,10 @@ class _JumpToLatest extends StatelessWidget {
           onTap: onTap,
           customBorder: const CircleBorder(),
           child: SizedBox.square(
-            dimension: 36,
+            dimension: 40,
             child: Icon(FLucideIcons.arrowDown, size: 18, color: colors.ink),
           ),
         ),
-      ),
-    );
-  }
-}
-
-/// 输入框停在键盘上方。系统键盘弹起时不再额外垫底部安全区，避免把正文顶出屏幕。
-class _ComposerDock extends StatelessWidget {
-  const _ComposerDock({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final keyboard = media.viewInsets.bottom;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        border: Border(
-          top: BorderSide(color: context.colors.lineSoft, width: 0.6),
-        ),
-      ),
-      child: Padding(
-        padding: EdgeInsets.only(
-          left: media.padding.left,
-          right: media.padding.right,
-          bottom: keyboard > 0 ? 0 : media.padding.bottom,
-        ),
-        child: child,
       ),
     );
   }

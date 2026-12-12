@@ -43,9 +43,9 @@ class _AiToolRowState extends State<AiToolRow> {
           label: desc,
           child: InkWell(
             onTap: () => setState(() => _open = !_open),
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: context.radii.chipAll,
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
               child: Row(
                 children: [
                   Icon(_icon(widget.call.toolName), size: 15, color: color),
@@ -72,7 +72,12 @@ class _AiToolRowState extends State<AiToolRow> {
                         color: colors.primary,
                       ),
                     ),
-                  ],
+                  ] else
+                    Icon(
+                      _open ? FLucideIcons.chevronUp : FLucideIcons.chevronDown,
+                      size: 15,
+                      color: colors.muted,
+                    ),
                 ],
               ),
             ),
@@ -117,7 +122,7 @@ class _ToolDetails extends StatelessWidget {
     final label = TextStyle(
       fontSize: 11,
       fontWeight: FontWeight.w600,
-      color: colors.inactive,
+      color: colors.muted,
       height: 1.4,
     );
     return Column(
@@ -166,7 +171,7 @@ class AiDetailFrame extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.surface,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: context.radii.blockAll,
         border: Border.all(color: colors.lineSoft),
       ),
       child: ConstrainedBox(

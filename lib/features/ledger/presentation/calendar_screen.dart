@@ -8,6 +8,7 @@ import '../../../core/appearance/appearance.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/location/place_fix.dart';
 import '../../../core/theme/app_density.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
@@ -356,24 +357,29 @@ class _PeriodBarDelegate extends SliverPersistentHeaderDelegate {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Tooltip(
-                          message: '选择月份',
-                          child: InkWell(
-                            onTap: onPick,
-                            borderRadius: context.radii.chipAll,
-                            highlightColor: colors.pressed,
-                            splashColor: colors.ripple,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 6,
-                              ),
-                              child: Text(
-                                label,
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w800,
-                                  color: colors.ink,
+                        Flexible(
+                          child: Tooltip(
+                            message: '选择月份',
+                            child: InkWell(
+                              onTap: onPick,
+                              borderRadius: context.radii.chipAll,
+                              highlightColor: colors.pressed,
+                              splashColor: colors.ripple,
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 8,
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    label,
+                                    style: TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w600,
+                                      color: colors.ink,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -387,13 +393,13 @@ class _PeriodBarDelegate extends SliverPersistentHeaderDelegate {
                             highlightColor: colors.pressed,
                             splashColor: colors.ripple,
                             child: Padding(
-                              padding: const EdgeInsets.all(6),
+                              padding: const EdgeInsets.all(10),
                               child: Icon(
                                 yearLevel
                                     ? FLucideIcons.chevronDown
                                     : FLucideIcons.chevronUp,
                                 size: 16,
-                                color: colors.inactive,
+                                color: colors.muted,
                               ),
                             ),
                           ),
@@ -449,8 +455,8 @@ class _TodayAction extends StatelessWidget {
               '今',
               style: TextStyle(
                 fontSize: 16,
-                fontWeight: FontWeight.w800,
-                color: active ? colors.ink : colors.inactive,
+                fontWeight: FontWeight.w600,
+                color: active ? colors.action : colors.inactive,
               ),
             ),
           ),
@@ -494,7 +500,7 @@ class _ArrowButton extends StatelessWidget {
 
 // ───────────────────────────────────────────────────────────────── 口径 tab
 
-/// 四档口径切换：轨道底 + 跟随滑动的高亮块。
+/// 收支与结余切换：轨道底 + 跟随滑动的高亮块。
 ///
 /// 几何与统计页的 [StatsPeriodSelector] 刻意一致（40 高、4 内缩、滑块带
 /// 一层极淡阴影）——两处都是「一排等宽档位选一个」，长得不一样会让人以为
@@ -510,6 +516,7 @@ class _MetricTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     const values = _Metric.values;
+    final duration = context.motion(const Duration(milliseconds: 180));
     return Container(
       height: 40,
       padding: const EdgeInsets.all(4),
@@ -523,7 +530,7 @@ class _MetricTabs extends StatelessWidget {
           return Stack(
             children: [
               AnimatedPositioned(
-                duration: const Duration(milliseconds: 180),
+                duration: duration,
                 curve: Curves.easeOutCubic,
                 left: slotWidth * values.indexOf(selected),
                 top: 0,
@@ -554,14 +561,15 @@ class _MetricTabs extends StatelessWidget {
                         onTap: () => onChanged(value),
                         child: Center(
                           child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 180),
-                            style: TextStyle(
+                            duration: duration,
+                            style: DefaultTextStyle.of(context).style.copyWith(
                               fontSize: 13,
+                              height: 1.2,
                               fontWeight: value == selected
-                                  ? FontWeight.w700
+                                  ? FontWeight.w600
                                   : FontWeight.w500,
                               color: value == selected
-                                  ? colors.primary
+                                  ? colors.action
                                   : colors.muted,
                             ),
                             child: Text(value.label),
@@ -581,8 +589,8 @@ class _MetricTabs extends StatelessWidget {
 
 // ─────────────────────────────────────────────────────────────────── 月层级
 
-/// 一格的高度。日期数字 18 + 金额区 24 + 上下各 2 的格间距。
-const double _kCellHeight = 46;
+/// 日期、金额区与上下间距合计 46，短屏也能露出月合计下方的操作提示。
+const double _kCellHeight = _kDateLineHeight + _kAmountAreaHeight + 4;
 
 /// 日期数字占的固定高度。金额区同样固定，两者都不随「这天有没有收入」
 /// 变化——否则同一行里日期数字会上下错位，整张表看着在抖。
@@ -595,7 +603,10 @@ const double _kAmountAreaHeight = 24;
 const double _kGridHeight = _kCellHeight * 6;
 
 /// 页高 = 网格 + 底部合计行。
-const double _kMonthPageHeight = _kGridHeight + 40;
+const double _kTotalDividerHeight = 14;
+const double _kTotalContentHeight = 40;
+const double _kMonthPageHeight =
+    _kGridHeight + _kTotalDividerHeight + _kTotalContentHeight;
 
 /// 月层级：静止的星期表头 + 可横滑的月网格。
 ///
@@ -680,9 +691,7 @@ class _MonthPage extends ConsumerWidget {
               ),
             ),
             Expanded(
-              child: Center(
-                child: _TotalRow(points: points, metric: metric),
-              ),
+              child: _TotalRow(points: points, metric: metric),
             ),
           ],
         );
@@ -708,11 +717,11 @@ class _WeekdayHeader extends StatelessWidget {
               child: Text(
                 label,
                 style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                   // 周末一档更淡的处理会让「周末花得多」这类判断更难，
                   // 所以七天同色，只靠列位置区分。
-                  color: colors.inactive,
+                  color: colors.muted,
                 ),
               ),
             ),
@@ -755,6 +764,8 @@ class _MonthGrid extends StatelessWidget {
     final today = dateOnly(DateTime.now());
 
     return Column(
+      // 在固定页高内均分剩余行距，避免四、五周的月份底部空出整行。
+      mainAxisAlignment: MainAxisAlignment.spaceAround,
       children: [
         for (var row = 0; row < rowCount; row++)
           Row(
@@ -821,9 +832,9 @@ class _DayCell extends StatelessWidget {
     // 描边一格只画一条：选中优先于今天。两条都画会让「今天恰好被选中」
     // 变成双层框，而它们表达的其实是同一格。
     final border = isSelected
-        ? BorderSide(color: colors.primary, width: 2)
+        ? BorderSide(color: colors.primary, width: 1.5)
         : isToday
-        ? BorderSide(color: colors.primary, width: 1.2)
+        ? BorderSide(color: colors.primary.withValues(alpha: 0.5))
         : BorderSide.none;
     return SizedBox(
       height: _kCellHeight,
@@ -832,7 +843,8 @@ class _DayCell extends StatelessWidget {
         child: Material(
           // 底色三层各管一件事，互不抢：热力=金额大小，描边=今天/选中，
           // 水波=按下反馈。所以今天用描边而不是实底。
-          color: _heatColor(colors, metric, point, ceilingCents),
+          color:
+              _heatColor(colors, metric, point, ceilingCents) ?? colors.surface,
           shape: RoundedRectangleBorder(
             borderRadius: context.radii.chipAll,
             side: border,
@@ -846,14 +858,15 @@ class _DayCell extends StatelessWidget {
               children: [
                 SizedBox(
                   height: _kDateLineHeight,
-                  child: Center(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
                     child: Text(
                       '${day.day}',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
                         fontWeight: isToday || isSelected
-                            ? FontWeight.w800
-                            : FontWeight.w600,
+                            ? FontWeight.w600
+                            : FontWeight.w500,
                         color: isToday
                             ? colors.primary
                             : isSelected || !_isBlank(point)
@@ -863,22 +876,7 @@ class _DayCell extends StatelessWidget {
                     ),
                   ),
                 ),
-                SizedBox(
-                  height: _kAmountAreaHeight,
-                  child: _isBlank(point)
-                      ? const _BlankHint()
-                      : Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            for (final line in _amountLines(
-                              metric,
-                              point,
-                              colors,
-                            ))
-                              _Amount(spec: line),
-                          ],
-                        ),
-                ),
+                _CellAmounts(metric: metric, point: point),
               ],
             ),
           ),
@@ -888,27 +886,45 @@ class _DayCell extends StatelessWidget {
   }
 }
 
-class _Amount extends StatelessWidget {
-  const _Amount({required this.spec, this.fontSize = 10});
+/// 月、日网格都预留两行金额，单行和空点居中，日期不随行数跳动。
+class _CellAmounts extends StatelessWidget {
+  const _CellAmounts({
+    required this.metric,
+    required this.point,
+    this.monthTile = false,
+  });
 
-  final _AmountSpec spec;
-
-  /// 月格子比日格子宽一倍，金额是那一格的主内容，可以放大一档。
-  final double fontSize;
+  final _Metric metric;
+  final TrendPoint? point;
+  final bool monthTile;
 
   @override
   Widget build(BuildContext context) {
-    // 日格才 40 出头的宽度，塞不下 `¥1,234.56`。复用坐标轴那套紧凑格式：
-    // 这里要的是量级对比，精确到分点开下方明细看。
-    return Text(
-      '${spec.prefix}${formatAxisMoney(spec.cents)}',
-      maxLines: 1,
-      style: TextStyle(
-        fontSize: fontSize,
-        height: 1.1,
-        fontWeight: FontWeight.w700,
-        color: spec.color,
-      ),
+    return SizedBox(
+      height: monthTile ? 30 : _kAmountAreaHeight,
+      child: _isBlank(point)
+          ? const _BlankHint()
+          : Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                for (final line in _amountLines(metric, point, context.colors))
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        '${line.prefix}${formatAxisMoney(line.cents)}',
+                        maxLines: 1,
+                        style: AppText.money(
+                          monthTile ? 12 : 10,
+                          height: 1.1,
+                          weight: FontWeight.w600,
+                          color: line.color,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
     );
   }
 }
@@ -924,8 +940,8 @@ class _BlankHint extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Container(
-        width: 3.5,
-        height: 3.5,
+        width: 3,
+        height: 3,
         decoration: BoxDecoration(
           color: context.colors.faint,
           shape: BoxShape.circle,
@@ -938,7 +954,7 @@ class _BlankHint extends StatelessWidget {
 // ─────────────────────────────────────────────────────────────────── 年层级
 
 /// 年层级一格的高度。月份 + 金额两三行，比日格高一档。
-const double _kMonthTileHeight = 62;
+const double _kMonthTileHeight = 68;
 
 /// 一行三格。
 ///
@@ -982,7 +998,6 @@ class _YearLevel extends ConsumerWidget {
                 byMonth: {for (final point in points) point.bucket: point},
                 onPickMonth: onPickMonth,
               ),
-              const SizedBox(height: 12),
               _TotalRow(points: points, metric: metric),
             ],
           ),
@@ -1080,11 +1095,12 @@ class _MonthTile extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(3),
         child: Material(
-          color: _heatColor(colors, metric, point, ceilingCents),
+          color:
+              _heatColor(colors, metric, point, ceilingCents) ?? colors.surface,
           shape: RoundedRectangleBorder(
             borderRadius: context.radii.chipAll,
             side: isCurrent
-                ? BorderSide(color: colors.primary, width: 1.2)
+                ? BorderSide(color: colors.primary.withValues(alpha: 0.5))
                 : BorderSide.none,
           ),
           clipBehavior: Clip.antiAlias,
@@ -1095,24 +1111,28 @@ class _MonthTile extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text(
-                  '$month 月',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: isCurrent ? FontWeight.w800 : FontWeight.w600,
-                    color: isCurrent
-                        ? colors.primary
-                        : _isBlank(point)
-                        ? colors.inactive
-                        : colors.ink,
+                SizedBox(
+                  height: 22,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '$month 月',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: isCurrent
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: isCurrent
+                            ? colors.primary
+                            : _isBlank(point)
+                            ? colors.inactive
+                            : colors.ink,
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 2),
-                if (_isBlank(point))
-                  const _BlankHint()
-                else
-                  for (final line in _amountLines(metric, point, colors))
-                    _Amount(spec: line, fontSize: 12),
+                _CellAmounts(metric: metric, point: point, monthTile: true),
               ],
             ),
           ),
@@ -1133,8 +1153,7 @@ class _MonthTile extends StatelessWidget {
 /// 不跟着口径过滤：两档口径读的都是收支两侧——「结余」本身就是这两侧算
 /// 出来的，只列一边等于把它的来源藏起来一半。
 ///
-/// 标题行整条可点，进记一笔——和明细页日卡 header 同一条手势。日历底栏
-/// 没有 FAB，有账的天也得从这里再记；单独放一颗加号会变成两套入口。
+/// 标题行整条可点，右侧加号提示「记一笔」，和明细页日卡共用同一手势。
 class _DayDetail extends ConsumerWidget {
   const _DayDetail({super.key, required this.day});
 
@@ -1174,14 +1193,14 @@ class _DayDetail extends ConsumerWidget {
                   highlightColor: colors.pressed,
                   splashColor: colors.ripple,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+                    padding: const EdgeInsets.fromLTRB(6, 4, 6, 10),
                     child: Row(
                       children: [
                         Text(
                           formatDay(day),
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                             color: colors.ink,
                           ),
                         ),
@@ -1194,6 +1213,12 @@ class _DayDetail extends ConsumerWidget {
                         Text(
                           '${items.length} 笔',
                           style: TextStyle(fontSize: 12, color: colors.muted),
+                        ),
+                        const SizedBox(width: 10),
+                        Icon(
+                          FLucideIcons.plus,
+                          size: 18,
+                          color: colors.primary,
                         ),
                       ],
                     ),
@@ -1243,7 +1268,6 @@ class _DetailRow extends ConsumerWidget {
     final grouped = ref.watch(moneyGroupedProvider);
     final isExpense = item.transaction.kind == 0;
     final color = isExpense ? colors.expense : colors.income;
-    final soft = isExpense ? colors.expenseSoft : colors.incomeSoft;
     final occurredAt = DateTime.fromMillisecondsSinceEpoch(
       item.transaction.occurredAt,
     );
@@ -1260,10 +1284,9 @@ class _DetailRow extends ConsumerWidget {
         ),
         child: Row(
           children: [
-            CategoryIconBadge(
+            CategoryIconBadge.ledger(
               iconKey: item.category.iconKey,
-              color: color,
-              background: soft,
+              colors: colors,
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -1280,7 +1303,7 @@ class _DetailRow extends ConsumerWidget {
                       color: colors.ink,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text(
                     extra.isEmpty
                         ? formatClock(occurredAt)
@@ -1293,10 +1316,22 @@ class _DetailRow extends ConsumerWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              '${isExpense ? '-' : '+'}'
-              '${formatMoney(item.transaction.amountCents, grouped: grouped)}',
-              style: AppText.money(AppText.moneySm, color: color),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${isExpense ? '-' : '+'}'
+                  '${formatMoney(item.transaction.amountCents, grouped: grouped)}',
+                  style: AppText.money(
+                    AppText.moneySm,
+                    color: color,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -1354,41 +1389,73 @@ class _TotalRow extends ConsumerWidget {
       expense += point.expenseCents;
       income += point.incomeCents;
     }
-    final labelStyle = TextStyle(fontSize: 11, color: colors.muted);
-    // 颜色在下面按收支各自覆盖，这里给个占位。
-    final valueStyle = AppText.money(13, color: colors.ink);
+    final net = income - expense;
 
-    List<Widget> cells() {
-      switch (metric) {
-        case _Metric.both:
-          return [
-            Text('支出 ', style: labelStyle),
-            Text(
-              formatMoney(expense, grouped: grouped),
-              style: valueStyle.copyWith(color: colors.expense),
-            ),
-            const SizedBox(width: 14),
-            Text('收入 ', style: labelStyle),
-            Text(
-              formatMoney(income, grouped: grouped),
-              style: valueStyle.copyWith(color: colors.income),
-            ),
-          ];
-        case _Metric.net:
-          final net = income - expense;
-          return [
-            Text('结余 ', style: labelStyle),
-            Text(
-              formatMoney(net, signed: true, grouped: grouped),
-              style: valueStyle.copyWith(
-                color: net < 0 ? colors.expense : colors.income,
+    Widget total(String label, int cents, Color color) {
+      return Expanded(
+        child: Column(
+          children: [
+            Expanded(
+              flex: 4,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.2,
+                    color: colors.muted,
+                  ),
+                ),
               ),
             ),
-          ];
-      }
+            const SizedBox(height: 4),
+            Expanded(
+              flex: 5,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  formatMoney(
+                    cents,
+                    signed: metric == _Metric.net,
+                    grouped: grouped,
+                  ),
+                  style: AppText.money(
+                    16,
+                    color: color,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
     }
 
-    return Row(mainAxisAlignment: MainAxisAlignment.center, children: cells());
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Divider(
+          height: _kTotalDividerHeight,
+          thickness: 0,
+          color: colors.lineSoft,
+        ),
+        SizedBox(
+          height: _kTotalContentHeight,
+          child: Row(
+            children: [
+              if (metric == _Metric.both) ...[
+                total('支出', expense, colors.expense),
+                const SizedBox(width: 12),
+                total('收入', income, colors.income),
+              ] else
+                total('结余', net, net < 0 ? colors.expense : colors.income),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
 

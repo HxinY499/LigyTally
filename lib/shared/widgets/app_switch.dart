@@ -114,7 +114,7 @@ class _AppSwitchState extends State<AppSwitch>
     final trackOn = colors.primary;
     // 不取 forui 的 background：壁纸模式下它是透明的，圆点会消失。
     final thumb = colors.brightness == Brightness.light
-        ? colors.canvasBase
+        ? colors.surface
         : colors.ink;
 
     return Semantics(
@@ -181,10 +181,10 @@ class _JellyPainter extends CustomPainter {
       Radius.circular(math.min(width, height) / 2),
     );
     canvas.drawRRect(
-      body.shift(const Offset(0, 1.5)),
+      body.shift(const Offset(0, 1)),
       Paint()
-        ..color = const Color(0x24000000)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.5),
+        ..color = const Color(0x21000000)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 1.5),
     );
     canvas.drawRRect(body, Paint()..color = thumb);
   }

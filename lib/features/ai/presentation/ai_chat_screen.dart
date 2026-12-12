@@ -7,6 +7,8 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
 
+import '../../../core/theme/app_density.dart';
+import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
@@ -24,7 +26,7 @@ import 'ai_settings_screen.dart';
 
 /// AI 助手的唯一页面。
 ///
-/// 气泡、Markdown、输入框和停止按钮来自 flutter_ai_elements。
+/// 气泡和 Markdown 来自 flutter_ai_elements。
 /// 滚动和页头布局在 [AiChatPane]：记录贴着输入框，不跟页头一起滚。
 class AiChatScreen extends ConsumerStatefulWidget {
   const AiChatScreen({super.key});
@@ -397,9 +399,18 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final picked = await showModalBottomSheet<String>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _ModelSheet(
+      builder: (sheetContext) => _ChatOptionsSheet<String>(
+        title: '模型',
         selected: _model,
-        models: _settings?.availableModels ?? const [],
+        options: [
+          for (final model
+              in _settings?.availableModels ?? const <AiModelSpec>[])
+            (
+              value: model.id,
+              label: model.id,
+              leading: AiPlatformLogo(model.platform, size: 21),
+            ),
+        ],
       ),
     );
     if (picked == null || !mounted) return;
@@ -410,7 +421,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     final picked = await showModalBottomSheet<AiReasoningEffort>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _ReasoningSheet(selected: _reasoning),
+      builder: (sheetContext) => _ChatOptionsSheet<AiReasoningEffort>(
+        title: '思考强度',
+        selected: _reasoning,
+        options: [
+          for (final effort in AiReasoningEffort.values)
+            (value: effort, label: effort.label, leading: null),
+        ],
+      ),
     );
     if (picked == null || !mounted) return;
     await _applyReasoning(picked);
@@ -499,7 +517,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         title: 'AI 助手',
         center: _headerCenter(),
         actions: actions,
-        body: body,
+        body: context.colors.hasWallpaper
+            ? ColoredBox(
+                color: context.colors.canvasBase.withValues(alpha: 0.87),
+                child: body,
+              )
+            : body,
       ),
     );
   }
@@ -511,25 +534,29 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         ? AiThemeExtension.dark()
         : AiThemeExtension.fallback();
     final aiTheme = baseAi.copyWith(
-      userBubbleColor: colors.primary,
-      userTextColor: colors.isDark ? colors.canvasBase : Colors.white,
+      userBubbleColor: colors.primarySoft,
+      userTextColor: colors.ink,
       assistantBubbleColor: colors.surface,
       assistantTextColor: colors.ink,
       chipColor: colors.primarySoft,
-      accentColor: colors.primary,
-      onAccentColor: colors.isDark ? colors.canvasBase : Colors.white,
+      accentColor: colors.action,
+      onAccentColor: colors.onAction,
       borderColor: colors.lineSoft,
       errorColor: colors.danger,
       successColor: colors.success,
       warningColor: colors.accent,
-      linkColor: colors.primary,
+      linkColor: colors.action,
       bubbleRadius: context.radii.cardAll,
-      bubblePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      messageSpacing: 12,
-      textStyle: TextStyle(fontSize: 16, height: 1.55, color: colors.ink),
+      bubblePadding: EdgeInsets.symmetric(
+        horizontal: 16,
+        vertical: context.density.space(13),
+      ),
+      // 用户气泡下方紧跟分享按钮，整轮间距由对话列表统一控制。
+      messageSpacing: 0,
+      textStyle: TextStyle(fontSize: 16, height: 1.6, color: colors.ink),
       loaderColor: colors.primary,
       orbColor: colors.primary,
-      composerPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+      composerPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     );
     return Theme(
       data: base.copyWith(
@@ -569,6 +596,7 @@ class _ChatBody extends StatelessWidget {
     return themed(
       AiChatPane(
         controller: session.chat,
+        hintText: '问问收支，或记一笔…',
         onPickAttachment: onPickAttachment,
         model: model,
         onPickModel: onPickModel,
@@ -585,7 +613,7 @@ class _ChatBody extends StatelessWidget {
             final error = session.chat.error;
             if (error == null) return const SizedBox.shrink();
             return Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: AiErrorBanner(
                 message: _errorText(error),
                 onRetry: () => unawaited(session.chat.regenerate()),
@@ -615,6 +643,106 @@ class _ChatBody extends StatelessWidget {
   }
 }
 
+/// 新会话和配置引导共用的双页账本标记。
+class _AssistantHeading extends StatelessWidget {
+  const _AssistantHeading(this.title, this.description);
+
+  final String title;
+  final String description;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      children: [
+        ExcludeSemantics(
+          child: SizedBox(
+            width: 88,
+            height: 78,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Transform.translate(
+                  offset: const Offset(-7, -3),
+                  child: Transform.rotate(
+                    angle: -0.21,
+                    child: Container(
+                      width: 49,
+                      height: 60,
+                      decoration: ShapeDecoration(
+                        color: Color.lerp(
+                          colors.primarySoft,
+                          colors.primary,
+                          0.32,
+                        ),
+                        shape: context.radii.blockShape(),
+                      ),
+                    ),
+                  ),
+                ),
+                Transform.translate(
+                  offset: const Offset(6, 3),
+                  child: Transform.rotate(
+                    angle: 0.12,
+                    child: Container(
+                      width: 51,
+                      height: 62,
+                      decoration: ShapeDecoration(
+                        color: colors.surface,
+                        shape: context.radii.blockShape(
+                          side: BorderSide(color: colors.lineSoft),
+                        ),
+                        shadows: colors.shadowCard,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            FLucideIcons.sparkles,
+                            size: 24,
+                            color: colors.action,
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            width: 24,
+                            child: Divider(
+                              height: 2,
+                              thickness: 2,
+                              color: colors.line,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 26,
+            height: 1.3,
+            letterSpacing: AppText.tracking(26),
+            fontWeight: FontWeight.w600,
+            color: colors.ink,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          description,
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 14, height: 1.55, color: colors.muted),
+        ),
+      ],
+    );
+  }
+}
+
 class _SetupView extends StatelessWidget {
   const _SetupView({required this.onSetup});
 
@@ -626,44 +754,72 @@ class _SetupView extends StatelessWidget {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: colors.primarySoft,
-                borderRadius: context.radii.cardAll,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const _AssistantHeading(
+                '先配置 API Key',
+                '选择一个平台，连接你的 AI 助手。\n你可以用一句话记账，也可以分析收支。',
               ),
-              child: Icon(
-                FLucideIcons.sparkles,
-                size: 30,
-                color: colors.primary,
+              const SizedBox(height: 28),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 20,
+                runSpacing: 12,
+                children: [
+                  for (final platform in kAiPlatforms)
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AiPlatformLogo(platform.id, size: 18),
+                        const SizedBox(width: 6),
+                        Text(
+                          platform.label,
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: colors.ink,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(height: 18),
-            Text(
-              '先配置 API Key',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
-                color: colors.ink,
+              const SizedBox(height: 32),
+              FilledButton(
+                onPressed: onSetup,
+                style: FilledButton.styleFrom(
+                  foregroundColor: colors.onAction,
+                  backgroundColor: colors.action,
+                  textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('去配置'),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'AI 会读取本地账单来回答问题，也可以帮你记一笔或删账单。'
-              '支持 DeepSeek、智谱和 Kimi 的官方平台。Key 只保存在本机，请求直接发往对应平台。',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, height: 1.55, color: colors.muted),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: AppButton(onPress: onSetup, child: const Text('去配置')),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(FLucideIcons.shieldCheck, size: 16, color: colors.muted),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      'Key 仅保存在本机。提问和相关账单信息会直接发送至所选平台，记账或删除前会请你确认。',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.55,
+                        color: colors.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -725,49 +881,130 @@ class _AiWelcome extends StatelessWidget {
 
   final ValueChanged<String> onSelected;
 
-  static const _suggestions = <String>[
-    '这个月花了多少？',
-    '上个月餐饮花了多少？',
-    '这个月哪类花得最多？',
-    '帮我记一笔午饭 28 元',
+  static const _suggestions = [
+    (FLucideIcons.calendarDays, '这个月花了多少？'),
+    (FLucideIcons.chartPie, '本月哪类花得最多？'),
+    (FLucideIcons.utensils, '上月餐饮花了多少？'),
+    (FLucideIcons.receiptText, '记一笔午饭 28 元'),
   ];
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 36, 20, 24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Icon(FLucideIcons.sparkles, size: 34, color: colors.primary),
-          const SizedBox(height: 14),
-          Text(
-            '问问你的账本',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w700,
-              color: colors.ink,
+    return Align(
+      alignment: const Alignment(0, -0.18),
+      child: SingleChildScrollView(
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 480),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const _AssistantHeading('问问你的账本', '我会先查账单，记账或删除前请你确认。'),
+              SizedBox(height: context.density.space(32)),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final width = constraints.maxWidth;
+                  final single =
+                      (width - 12) / 2 <
+                      28 + MediaQuery.textScalerOf(context).scale(14) * 9;
+                  return Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final (icon, text) in _suggestions)
+                        SizedBox(
+                          width: single ? width : (width - 12) / 2,
+                          child: _Suggestion(
+                            icon: icon,
+                            text: text,
+                            single: single,
+                            onTap: () => onSelected(text),
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'AI 可能出错，请核对金额和分类',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.4,
+                  color: colors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Suggestion extends StatelessWidget {
+  const _Suggestion({
+    required this.icon,
+    required this.text,
+    required this.single,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String text;
+  final bool single;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final label = Text(
+      text,
+      style: TextStyle(
+        fontSize: 14,
+        height: 1.45,
+        color: colors.ink,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+    return Semantics(
+      button: true,
+      child: Material(
+        color: colors.surface,
+        shape: context.radii.cardShape(
+          side: BorderSide(color: colors.lineSoft),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: context.density.space(17),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(icon, size: 19, color: colors.action),
+                    const SizedBox(width: 12),
+                    if (single) Expanded(child: label) else const Spacer(),
+                    Icon(
+                      FLucideIcons.arrowUpRight,
+                      size: 15,
+                      color: colors.inactive,
+                    ),
+                  ],
+                ),
+                if (!single) ...[const SizedBox(height: 16), label],
+              ],
             ),
           ),
-          const SizedBox(height: 8),
-          Text(
-            '我会先查本地账单，再回答。记账和删除前都会请你确认。',
-            style: TextStyle(fontSize: 14, height: 1.55, color: colors.muted),
-          ),
-          const SizedBox(height: 22),
-          AiSuggestions(
-            suggestions: _suggestions,
-            layout: AiSuggestionsLayout.grid,
-            onSelected: onSelected,
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'AI 可能理解错金额或分类，结果仅供参考。',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 11.5, color: colors.inactive),
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -881,7 +1118,7 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 16,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: colors.ink,
                               ),
                             ),
@@ -905,7 +1142,7 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                               '会话',
                               style: TextStyle(
                                 fontSize: 20,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w600,
                                 color: colors.ink,
                               ),
                             ),
@@ -924,24 +1161,24 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                     ? Center(
                         child: Text(
                           '还没有会话',
-                          style: TextStyle(color: colors.inactive),
+                          style: TextStyle(color: colors.muted),
                         ),
                       )
                     : ListView.separated(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        itemCount: _threads.length,
-                        separatorBuilder: (context, index) => Divider(
-                          height: 1,
-                          thickness: 1,
-                          indent: 20,
-                          endIndent: 20,
-                          color: colors.lineSoft,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 10,
                         ),
+                        itemCount: _threads.length,
+                        separatorBuilder: (context, index) =>
+                            const SizedBox(height: 4),
                         itemBuilder: (context, index) {
                           final thread = _threads[index];
                           final active = thread.id == widget.activeId;
                           final selected = _selected.contains(thread.id);
+                          final highlighted = _selecting ? selected : active;
                           return InkWell(
+                            borderRadius: context.radii.blockAll,
                             onTap: () {
                               if (_selecting) {
                                 _toggle(thread);
@@ -958,11 +1195,17 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                                       _selected.add(thread.id);
                                     });
                                   },
-                            child: Container(
-                              color: _selecting
-                                  ? (selected ? colors.primarySoft : null)
-                                  : (active ? colors.primarySoft : null),
-                              padding: const EdgeInsets.fromLTRB(20, 12, 8, 12),
+                            child: Ink(
+                              decoration: BoxDecoration(
+                                color: highlighted ? colors.primarySoft : null,
+                                borderRadius: context.radii.blockAll,
+                              ),
+                              padding: EdgeInsets.fromLTRB(
+                                12,
+                                context.density.space(12),
+                                4,
+                                context.density.space(12),
+                              ),
                               child: Row(
                                 children: [
                                   Icon(
@@ -972,9 +1215,9 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                                               : FLucideIcons.square)
                                         : FLucideIcons.messageSquare,
                                     size: 20,
-                                    color: (_selecting ? selected : active)
-                                        ? colors.primary
-                                        : colors.inactive,
+                                    color: highlighted
+                                        ? colors.action
+                                        : colors.muted,
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -1000,7 +1243,7 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                                             _threadTime(thread.updatedAt!),
                                             style: TextStyle(
                                               fontSize: 12,
-                                              color: colors.inactive,
+                                              color: colors.muted,
                                             ),
                                           ),
                                         ],
@@ -1015,7 +1258,7 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                                       child: Icon(
                                         FLucideIcons.check,
                                         size: 17,
-                                        color: colors.primary,
+                                        color: colors.action,
                                       ),
                                     ),
                                   if (!_selecting)
@@ -1046,8 +1289,8 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                       style: FilledButton.styleFrom(
                         backgroundColor: colors.danger,
                         disabledBackgroundColor: colors.line,
-                        foregroundColor: Colors.white,
-                        shape: const StadiumBorder(),
+                        foregroundColor: colors.onAction,
+                        shape: context.radii.blockShape(),
                       ),
                       onPressed: _selected.isEmpty || _busy
                           ? null
@@ -1085,7 +1328,7 @@ class _SheetTextButton extends StatelessWidget {
           style: TextStyle(
             fontSize: 15.5,
             fontWeight: FontWeight.w600,
-            color: onTap == null ? colors.inactive : colors.primary,
+            color: onTap == null ? colors.inactive : colors.action,
           ),
         ),
       ),
@@ -1106,36 +1349,27 @@ class _ConversationTitle extends StatelessWidget {
       message: '切换会话',
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: context.radii.chipAll,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final maxText = (constraints.maxWidth - 22).clamp(
-                0.0,
-                constraints.maxWidth,
-              );
-              return Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: maxText),
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        height: 1.2,
-                        color: colors.ink,
-                      ),
-                    ),
+          child: Row(
+            children: [
+              Flexible(
+                child: Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    height: 1.2,
+                    color: colors.ink,
                   ),
-                  Icon(FLucideIcons.chevronDown, size: 16, color: colors.muted),
-                ],
-              );
-            },
+                ),
+              ),
+              const SizedBox(width: 6),
+              Icon(FLucideIcons.chevronDown, size: 16, color: colors.muted),
+            ],
           ),
         ),
       ),
@@ -1143,21 +1377,26 @@ class _ConversationTitle extends StatelessWidget {
   }
 }
 
-class _ModelSheet extends StatelessWidget {
-  const _ModelSheet({required this.selected, required this.models});
+class _ChatOptionsSheet<T> extends StatelessWidget {
+  const _ChatOptionsSheet({
+    required this.title,
+    required this.selected,
+    required this.options,
+  });
 
-  final String selected;
-  final List<AiModelSpec> models;
+  final String title;
+  final T selected;
+  final List<({T value, String label, Widget? leading})> options;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return SafeArea(
-      top: false,
-      child: Material(
-        color: colors.surface,
-        borderRadius: context.radii.sheetTop,
-        clipBehavior: Clip.antiAlias,
+    return Material(
+      color: colors.surface,
+      shape: context.radii.sheetTopShape,
+      clipBehavior: Clip.antiAlias,
+      child: SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1175,92 +1414,49 @@ class _ModelSheet extends StatelessWidget {
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
-                  '模型',
+                  title,
                   style: TextStyle(
                     fontSize: 20,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                     color: colors.ink,
                   ),
                 ),
               ),
             ),
-            ListView(
-              shrinkWrap: true,
-              physics: const ClampingScrollPhysics(),
-              children: [
-                for (final model in models)
-                  ListTile(
-                    leading: AiPlatformLogo(model.platform, size: 22),
-                    title: Text(model.id),
-                    visualDensity: VisualDensity.compact,
-                    trailing: model.id == selected
-                        ? Icon(
-                            FLucideIcons.check,
-                            size: 18,
-                            color: colors.primary,
-                          )
-                        : null,
-                    onTap: () => Navigator.pop(context, model.id),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReasoningSheet extends StatelessWidget {
-  const _ReasoningSheet({required this.selected});
-
-  final AiReasoningEffort selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return SafeArea(
-      top: false,
-      child: Material(
-        color: colors.surface,
-        borderRadius: context.radii.sheetTop,
-        clipBehavior: Clip.antiAlias,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 8),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: colors.line,
-                borderRadius: BorderRadius.circular(2),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                children: [
+                  for (final option in options)
+                    ListTile(
+                      shape: context.radii.blockShape(),
+                      selected: option.value == selected,
+                      selectedTileColor: colors.primarySoft,
+                      selectedColor: colors.action,
+                      leading: option.leading,
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                      ),
+                      title: Text(
+                        option.label,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      trailing: option.value == selected
+                          ? Icon(
+                              FLucideIcons.check,
+                              size: 18,
+                              color: colors.action,
+                            )
+                          : null,
+                      onTap: () => Navigator.pop(context, option.value),
+                    ),
+                ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 20, 8),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  '思考',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                    color: colors.ink,
-                  ),
-                ),
-              ),
-            ),
-            for (final effort in AiReasoningEffort.values)
-              ListTile(
-                title: Text(effort.label),
-                trailing: effort == selected
-                    ? Icon(FLucideIcons.check, size: 18, color: colors.primary)
-                    : null,
-                onTap: () => Navigator.pop(context, effort),
-              ),
-            const SizedBox(height: 8),
           ],
         ),
       ),

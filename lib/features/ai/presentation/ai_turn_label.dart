@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 
+import '../../../core/branding/app_brand.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_turn_format.dart';
 
@@ -60,16 +62,37 @@ class _AiTurnLabelState extends State<AiTurnLabel> {
         (started == null
             ? null
             : DateTime.now().difference(started).inMilliseconds);
-    if (ms == null) return const SizedBox.shrink();
+    final colors = context.colors;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Text(
-        formatTurnDuration(Duration(milliseconds: ms)),
-        style: TextStyle(
-          fontSize: 12,
-          height: 1.3,
-          color: context.colors.inactive,
-        ),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          Icon(FLucideIcons.sparkles, size: 17, color: colors.action),
+          const SizedBox(width: 7),
+          Text(
+            kAppDisplayName,
+            style: TextStyle(
+              fontSize: 14,
+              height: 1.4,
+              fontWeight: FontWeight.w600,
+              color: colors.ink,
+            ),
+          ),
+          if (ms != null) ...[
+            const SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                formatTurnDuration(Duration(milliseconds: ms)),
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.3,
+                  color: colors.muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

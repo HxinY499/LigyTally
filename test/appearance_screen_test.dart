@@ -181,6 +181,20 @@ void main() {
     expect(find.text('确定'), findsNothing);
   });
 
+  testWidgets('预览跟随金额千分位，切换预设也保留数字偏好', (tester) async {
+    await pumpPage(tester);
+    final notifier = containerOf(tester).read(appearanceProvider.notifier);
+    expect(find.text('1,280.00'), findsOneWidget);
+    await notifier.setMoneyGrouped(false);
+    for (final preset in kAppearancePresets) {
+      await notifier.applyPreset(preset);
+      await tester.pumpAndSettle();
+      expect(find.text('1280.00'), findsOneWidget, reason: preset.label);
+      expect(find.text('¥19042.60'), findsOneWidget, reason: preset.label);
+      expect(find.text('1,280.00'), findsNothing);
+    }
+  });
+
   testWidgets('换主题色，顶部共享样张的 Hero 渐变跟着变', (tester) async {
     await pumpPage(tester);
     final before =

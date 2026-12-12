@@ -20,15 +20,30 @@ class SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = context.colors;
     return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        text,
-        style: TextStyle(
-          fontSize: 12.5,
-          fontWeight: FontWeight.w600,
-          color: context.colors.inactive,
-          letterSpacing: 0.3,
+      padding: const EdgeInsets.only(left: 4, bottom: 9),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Container(
+          padding: colors.hasWallpaper
+              ? const EdgeInsets.symmetric(horizontal: 8, vertical: 3)
+              : EdgeInsets.zero,
+          decoration: colors.hasWallpaper
+              ? BoxDecoration(
+                  color: colors.surface,
+                  borderRadius: context.radii.chipAll,
+                )
+              : null,
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: colors.muted,
+              letterSpacing: 0.4,
+            ),
+          ),
         ),
       ),
     );
@@ -44,11 +59,9 @@ class SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Container(
-      decoration: ShapeDecoration(
-        color: colors.surface,
-        shape: context.radii.cardShape(),
-      ),
+    return Material(
+      color: colors.surface,
+      shape: context.radii.cardShape(),
       clipBehavior: Clip.antiAlias,
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -59,8 +72,9 @@ class SettingsCard extends StatelessWidget {
             if (i > 0)
               Divider(
                 height: 1,
-                thickness: 1,
+                thickness: 0.6,
                 indent: 60,
+                endIndent: 16,
                 color: colors.lineSoft,
               ),
             children[i],
@@ -134,9 +148,7 @@ class SettingsItem extends StatelessWidget {
                 height: 32,
                 decoration: mark == null
                     ? BoxDecoration(
-                        color: accent || selected
-                            ? colors.primary
-                            : colors.primarySoft,
+                        color: accent || selected ? colors.action : colors.fill,
                         borderRadius: context.radii.chipAll,
                       )
                     : null,
@@ -145,8 +157,10 @@ class SettingsItem extends StatelessWidget {
                     mark ??
                     Icon(
                       icon,
-                      size: 17,
-                      color: accent || selected ? Colors.white : colors.primary,
+                      size: 18,
+                      color: accent || selected
+                          ? colors.onAction
+                          : colors.muted,
                     ),
               ),
               const SizedBox(width: 12),
@@ -158,9 +172,9 @@ class SettingsItem extends StatelessWidget {
                     Text(
                       title,
                       style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        color: accent ? colors.primary : colors.ink,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w500,
+                        color: accent ? colors.action : colors.ink,
                         height: 1.25,
                       ),
                     ),
@@ -170,7 +184,7 @@ class SettingsItem extends StatelessWidget {
                         subtitle!,
                         style: TextStyle(
                           fontSize: 12,
-                          color: colors.inactive,
+                          color: colors.muted,
                           height: 1.3,
                         ),
                       ),
@@ -188,7 +202,11 @@ class SettingsItem extends StatelessWidget {
               if (trailing != null) ...[const SizedBox(width: 12), trailing!],
               if (showChevron) ...[
                 const SizedBox(width: 6),
-                Icon(FLucideIcons.chevronRight, size: 18, color: colors.faint),
+                Icon(
+                  FLucideIcons.chevronRight,
+                  size: 16,
+                  color: colors.inactive,
+                ),
               ],
             ],
           ),

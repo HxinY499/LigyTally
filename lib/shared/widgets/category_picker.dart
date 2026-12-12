@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/appearance/appearance_config.dart';
 import '../../core/database/app_database.dart';
+import '../../core/theme/app_density.dart';
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_theme.dart';
 import 'category_icon_badge.dart';
 
@@ -14,6 +16,7 @@ class CategoryPicker extends StatefulWidget {
     super.key,
     required this.categories,
     required this.selectedIds,
+    this.parentIncludesChildren = false,
     required this.accent,
     required this.accentSoft,
     required this.idleBackground,
@@ -25,6 +28,9 @@ class CategoryPicker extends StatefulWidget {
 
   /// 当前选中的分类 id。记账页通常只有一个；排除浮层可以有多个。
   final Set<String> selectedIds;
+
+  /// 统计中排除一级分类会同时排除其子项；单笔记账只选中具体的一项。
+  final bool parentIncludesChildren;
 
   /// 选中态的图标/文字色。
   final Color accent;
@@ -114,7 +120,9 @@ class _CategoryPickerState extends State<CategoryPicker> {
   bool _childSelected(CategoryEntry child) {
     if (widget.selectedIds.contains(child.id)) return true;
     final parentId = child.parentId;
-    return parentId != null && widget.selectedIds.contains(parentId);
+    return widget.parentIncludesChildren &&
+        parentId != null &&
+        widget.selectedIds.contains(parentId);
   }
 
   void _onParentTap(CategoryEntry parent, bool hasChildren, {int? rowIndex}) {
@@ -267,7 +275,10 @@ class _ParentCategoryTile extends StatelessWidget {
       onTap: onTap,
       borderRadius: context.radii.blockAll,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: 4,
+          vertical: context.density.space(9),
+        ),
         child: Row(
           children: [
             CategoryIconBadge(
@@ -284,21 +295,23 @@ class _ParentCategoryTile extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: selected ? colors.ink : colors.muted,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                 ),
               ),
             ),
             if (hasChildren)
               AnimatedRotation(
                 turns: expanded ? 0.5 : 0,
-                duration: const Duration(milliseconds: 240),
+                duration: context.motion(const Duration(milliseconds: 240)),
                 curve: Curves.easeOutCubic,
                 child: Icon(
                   Icons.expand_more_rounded,
                   size: 18,
-                  color: selected ? accent : colors.line,
+                  color: selected ? accent : colors.inactive,
                 ),
-              ),
+              )
+            else if (selected)
+              Icon(Icons.check_rounded, size: 18, color: accent),
           ],
         ),
       ),
@@ -340,7 +353,7 @@ class _ParentGridCell extends StatelessWidget {
   final VoidCallback onTap;
 
   /// 展开角标的直径。
-  static const _badgeSize = 15.0;
+  static const _badgeSize = 16.0;
 
   @override
   Widget build(BuildContext context) {
@@ -350,7 +363,10 @@ class _ParentGridCell extends StatelessWidget {
       onTap: onTap,
       borderRadius: context.radii.blockAll,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: 2,
+          vertical: context.density.space(8),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -382,30 +398,22 @@ class _ParentGridCell extends StatelessWidget {
                       bottom: -3,
                       child: AnimatedRotation(
                         turns: expanded ? 0.5 : 0,
-                        duration: const Duration(milliseconds: 240),
+                        duration: context.motion(
+                          const Duration(milliseconds: 240),
+                        ),
                         curve: Curves.easeOutCubic,
                         child: Container(
                           width: _badgeSize,
                           height: _badgeSize,
                           alignment: Alignment.center,
-                          decoration: ShapeDecoration(
-                            color: selected ? accent : colors.inactive,
-                            // 外描边取**底座**的颜色，不是卡片色：角标圆心落在
-                            // 底座边缘上，两个圆直接相切会糊成一个葫芦形，
-                            // 这圈描边的作用是把角标从底座上切开。用底座色时，
-                            // 压在底座上的那半圈正好隐形，露在外面的那半圈则
-                            // 成了角标自己的一小块衬底。
-                            shape: CircleBorder(
-                              side: BorderSide(
-                                color: selected ? accentSoft : idleBackground,
-                                width: 2,
-                              ),
-                            ),
+                          decoration: BoxDecoration(
+                            color: selected ? accentSoft : idleBackground,
+                            shape: BoxShape.circle,
                           ),
-                          child: const Icon(
+                          child: Icon(
                             Icons.expand_more_rounded,
-                            size: 11,
-                            color: Colors.white,
+                            size: 14,
+                            color: selected ? accent : colors.muted,
                           ),
                         ),
                       ),
@@ -420,10 +428,10 @@ class _ParentGridCell extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 11,
-                height: 1.1,
+                fontSize: 12,
+                height: 1.2,
                 color: selected ? colors.ink : colors.muted,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
           ],
@@ -483,11 +491,17 @@ class _ChildrenPanelState extends State<_ChildrenPanel>
   void initState() {
     super.initState();
     _controller = AnimationController(
-      duration: const Duration(milliseconds: 260),
-      reverseDuration: const Duration(milliseconds: 200),
       vsync: this,
       value: widget.visible ? 1 : 0,
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _controller
+      ..duration = context.motion(const Duration(milliseconds: 260))
+      ..reverseDuration = context.motion(const Duration(milliseconds: 200));
   }
 
   @override
@@ -508,7 +522,7 @@ class _ChildrenPanelState extends State<_ChildrenPanel>
         Scrollable.ensureVisible(
           context,
           alignment: 0.5,
-          duration: const Duration(milliseconds: 260),
+          duration: context.motion(const Duration(milliseconds: 260)),
           curve: Curves.easeInOut,
         );
       });
@@ -535,10 +549,10 @@ class _ChildrenPanelState extends State<_ChildrenPanel>
         child: Padding(
           padding: EdgeInsets.only(left: widget.indent, bottom: 4),
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-            decoration: BoxDecoration(
+            padding: context.density.vertical(4),
+            decoration: ShapeDecoration(
               color: colors.surface,
-              borderRadius: context.radii.cardAll,
+              shape: context.radii.cardShape(),
             ),
             child: Column(children: _childRows()),
           ),
@@ -608,7 +622,10 @@ class _CategoryCell extends StatelessWidget {
       onTap: onTap,
       borderRadius: context.radii.blockAll,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+        padding: EdgeInsets.symmetric(
+          horizontal: 2,
+          vertical: context.density.space(6),
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -623,17 +640,17 @@ class _CategoryCell extends StatelessWidget {
                   : BorderSide.none,
               selected: selected,
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 11,
-                height: 1.1,
+                fontSize: 12,
+                height: 1.2,
                 color: selected ? colors.ink : colors.muted,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
               ),
             ),
           ],

@@ -50,11 +50,16 @@ String formatClock(DateTime value) =>
 
 String formatMoney(int cents, {bool signed = false, bool grouped = true}) {
   final sign = cents < 0 ? '-' : (signed && cents > 0 ? '+' : '');
+  return '$sign¥${formatMoneyDigits(cents, grouped: grouped)}';
+}
+
+/// 分段排版时正负号、货币符号由组件单独绘制。
+String formatMoneyDigits(int cents, {bool grouped = true}) {
   final absolute = cents.abs();
   final yuan = absolute ~/ 100;
   final fraction = absolute % 100;
   final yuanText = grouped ? _groupInt(yuan) : yuan.toString();
-  return '$sign¥$yuanText.${fraction.toString().padLeft(2, '0')}';
+  return '$yuanText.${fraction.toString().padLeft(2, '0')}';
 }
 
 /// 千分位分组：`19042` → `19,042`。仅处理非负整数字符串。

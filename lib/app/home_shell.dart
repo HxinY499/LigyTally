@@ -69,9 +69,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
       case LaunchPage.tally:
         await _addTransaction();
       case LaunchPage.ai:
-        await Navigator.of(context).push<void>(
-          MaterialPageRoute(builder: (_) => const AiChatScreen()),
-        );
+        await Navigator.of(
+          context,
+        ).push<void>(MaterialPageRoute(builder: (_) => const AiChatScreen()));
     }
   }
 
@@ -164,37 +164,26 @@ class _HomeShellState extends ConsumerState<HomeShell>
   }
 }
 
-/// 记账主按钮：一枚主色胶囊，左边「+ 记一笔」是主操作，右端嵌一颗浅色圆钮进模板。
-///
-/// 两个入口做的是同一件事（记账），所以长成同一个按钮的两部分，而不是两颗
-/// 风格各异的按钮挨着摆。主次靠面积和填色分：常规记账占满胶囊主体，
-/// 模板只是嵌在里面的一颗小圆钮，压一层半透明前景色，一看就是「附属的那个」。
+/// 分体记账按钮：一条细线划分记账与模板，两个入口各自响应按压。
 class _AddDock extends StatelessWidget {
   const _AddDock({super.key, required this.onAdd, required this.onTemplates});
 
   final VoidCallback onAdd;
   final VoidCallback onTemplates;
 
-  static const double _height = 56;
-
-  /// 模板圆钮的直径与它离胶囊边缘的距离：内外留白相等，圆钮和胶囊右端的
-  /// 半圆是同心圆，嵌得才像一体。
-  static const double _inset = 6;
-  static const double _knob = _height - _inset * 2;
+  static const _height = 52.0;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    // 深色下品牌蓝被提亮，白字对比不够；与 forui primaryForeground 同一条规则。
-    // canvasBase 而不是 canvas：这是压在主色按钮上的**前景色**，
-    // 壁纸模式下拿到透明的话图标会直接消失。
-    final foreground = colors.isDark ? colors.canvasBase : Colors.white;
+    final foreground = colors.onAction;
     final splash = foreground.withValues(alpha: 0.16);
     final highlight = foreground.withValues(alpha: 0.08);
     return Material(
-      color: colors.primary,
+      color: colors.action,
       shape: const StadiumBorder(),
-      elevation: 3,
+      elevation: 2,
+      shadowColor: Theme.of(context).shadowColor.withValues(alpha: 0.22),
       clipBehavior: Clip.antiAlias,
       child: SizedBox(
         height: _height,
@@ -209,17 +198,18 @@ class _AddDock extends StatelessWidget {
                 onTap: onAdd,
                 splashColor: splash,
                 highlightColor: highlight,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 16, 0),
+                child: Container(
+                  height: _height,
+                  padding: const EdgeInsets.only(left: 18, right: 16),
                   child: Row(
                     children: [
-                      Icon(FLucideIcons.plus, size: 22, color: foreground),
+                      Icon(FLucideIcons.plus, size: 20, color: foreground),
                       const SizedBox(width: 6),
                       Text(
                         '记一笔',
                         style: TextStyle(
                           fontSize: 16,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w600,
                           color: foreground,
                         ),
                       ),
@@ -228,26 +218,23 @@ class _AddDock extends StatelessWidget {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: _inset),
-              child: Tooltip(
-                message: '模板记账',
-                child: Material(
-                  color: foreground.withValues(alpha: 0.2),
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: onTemplates,
-                    splashColor: splash,
-                    highlightColor: highlight,
-                    child: SizedBox.square(
-                      dimension: _knob,
-                      child: Icon(
-                        FLucideIcons.layoutTemplate,
-                        size: 19,
-                        color: foreground,
-                      ),
-                    ),
+            SizedBox(
+              width: 1,
+              height: 18,
+              child: ColoredBox(color: foreground.withValues(alpha: 0.26)),
+            ),
+            Tooltip(
+              message: '模板记账',
+              child: InkWell(
+                onTap: onTemplates,
+                splashColor: splash,
+                highlightColor: highlight,
+                child: SizedBox.square(
+                  dimension: _height,
+                  child: Icon(
+                    FLucideIcons.layoutTemplate,
+                    size: 18,
+                    color: foreground,
                   ),
                 ),
               ),
@@ -392,9 +379,9 @@ class _NavItem extends StatefulWidget {
 class _NavItemState extends State<_NavItem>
     with SingleTickerProviderStateMixin {
   /// 下压到的最小倍率：再小图标就像「闪没了」，不像被按下去。
-  static const _dip = 0.72;
+  static const _dip = 0.88;
 
-  static const _pulseDuration = Duration(milliseconds: 380);
+  static const _pulseDuration = Duration(milliseconds: 280);
 
   late final AnimationController _pulse = AnimationController(
     duration: _pulseDuration,
@@ -449,9 +436,7 @@ class _NavItemState extends State<_NavItem>
       child: TweenAnimationBuilder<Color?>(
         duration: context.motion(const Duration(milliseconds: 220)),
         curve: Curves.easeOutCubic,
-        tween: ColorTween(
-          end: widget.selected ? colors.primary : colors.inactive,
-        ),
+        tween: ColorTween(end: widget.selected ? colors.action : colors.muted),
         builder: (context, color, _) => Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
@@ -460,14 +445,14 @@ class _NavItemState extends State<_NavItem>
               animation: _scale,
               builder: (context, child) =>
                   Transform.scale(scale: _scale.value, child: child),
-              child: Icon(widget.icon, size: 21, color: color),
+              child: Icon(widget.icon, size: 20, color: color),
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 4),
             Text(
               widget.label,
               style: TextStyle(
                 color: color,
-                fontSize: 10,
+                fontSize: 11,
                 height: 1.1,
                 // 小字用常规字重，灰色粗体会发脏；选中态靠颜色区分即可。
                 fontWeight: widget.selected ? FontWeight.w600 : FontWeight.w400,

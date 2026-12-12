@@ -14,6 +14,7 @@ import '../../../core/location/place_fix.dart';
 import '../../../core/media/image_storage.dart';
 import '../../../core/preferences/auto_location.dart';
 import '../../../core/preferences/last_category.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
@@ -1100,7 +1101,7 @@ class _PolaroidStackState extends State<_PolaroidStack> {
                   // 跟错张。
                   key: ValueKey(i),
                   tween: Tween(begin: 0, end: i == _lifted ? 1.0 : 0.0),
-                  duration: const Duration(milliseconds: 260),
+                  duration: context.motion(const Duration(milliseconds: 260)),
                   // 冲过头再回落，就是那下弹簧感；线性或 easeOut 都只是「移上去」。
                   curve: Curves.easeOutBack,
                   builder: (context, t, child) => Transform.translate(
@@ -1149,7 +1150,7 @@ class _SectionTitle extends StatelessWidget {
       title,
       style: Theme.of(
         context,
-      ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w800),
+      ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
     );
   }
 }
@@ -1183,7 +1184,6 @@ class _KindSwitch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final selectedColor = kind == 0 ? colors.expense : colors.income;
     final trackRadius = context.radii.block;
     return SizedBox(
       height: _kHeight,
@@ -1198,16 +1198,14 @@ class _KindSwitch extends StatelessWidget {
             // 滑块：一块白底在两段之间滑动。用位移而不是「两个段各自淡入淡出
             // 背景」，切换才有连贯的运动感，也不会在中途出现两块白。
             AnimatedAlign(
-              duration: const Duration(milliseconds: 220),
+              duration: context.motion(const Duration(milliseconds: 220)),
               curve: Curves.easeOutCubic,
               alignment: kind == 0
                   ? Alignment.centerLeft
                   : Alignment.centerRight,
               child: Padding(
                 padding: const EdgeInsets.all(_kPadding),
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 220),
-                  curve: Curves.easeOut,
+                child: Container(
                   width: _kSegmentWidth,
                   decoration: BoxDecoration(
                     color: colors.surface,
@@ -1216,8 +1214,8 @@ class _KindSwitch extends StatelessWidget {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: selectedColor.withValues(alpha: 0.16),
-                        blurRadius: 5,
+                        color: colors.ink.withValues(alpha: 0.07),
+                        blurRadius: 3,
                         offset: const Offset(0, 1),
                       ),
                     ],
@@ -1271,14 +1269,14 @@ class _KindSegment extends StatelessWidget {
         onTap: onTap,
         child: Center(
           child: AnimatedDefaultTextStyle(
-            duration: const Duration(milliseconds: 180),
+            duration: context.motion(const Duration(milliseconds: 180)),
             curve: Curves.easeOut,
-            style: TextStyle(
+            style: DefaultTextStyle.of(context).style.copyWith(
               fontSize: 13,
               height: 1.1,
               letterSpacing: 0.2,
-              color: selected ? color : colors.inactive,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: selected ? color : colors.muted,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
             ),
             child: Text(label),
           ),
@@ -1343,7 +1341,7 @@ class AmountCardForTest extends StatelessWidget {
 ///
 /// 金额从左往右输入，尾部是刚按下的那一位。旧版用 `TextOverflow.ellipsis`
 /// 从尾部截，一长就变 `3.5+7+12+8…`——**新按的数字看不见了，光标还亮着**，
-/// 输入反馈直接断掉。这里改用右对齐 + 单行 [SingleChildScrollView] 反向裁剪：
+/// 输入反馈直接断掉。短金额紧跟货币符号，超宽后由 [SingleChildScrollView] 反向裁剪：
 /// 超长时自然把左边挤出可视区，尾部与光标永远可见（同计算器的行为）。
 class _AmountCard extends StatelessWidget {
   const _AmountCard({
@@ -1384,49 +1382,40 @@ class _AmountCard extends StatelessWidget {
               : '');
     final mainColor = isNegative
         ? colors.expense
-        : (hasExpr ? amountColor : colors.line);
+        : (hasExpr ? amountColor : colors.inactive);
+
+    final hint = isNegative
+        ? '金额需大于 0'
+        : showEquals
+        ? AmountExpression.format(expression, grouped: grouped)
+        : kind == 0
+        ? '支出金额'
+        : '收入金额';
 
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
       color: colors.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          // ── 辅助行：表达式过程 / 负数提示 ──
+          // 辅助行明确收支方向，运算时让位给算式或错误提示。
           SizedBox(
             height: _kHintHeight,
             child: Align(
               alignment: Alignment.centerLeft,
-              child: isNegative
-                  ? Text(
-                      '金额需大于 0',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.1,
-                        fontWeight: FontWeight.w600,
-                        color: colors.expense.withValues(alpha: 0.85),
-                      ),
-                    )
-                  : (showEquals
-                        ? Text(
-                            AmountExpression.format(
-                              expression,
-                              grouped: grouped,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.1,
-                              color: colors.muted,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
-                          )
-                        : const SizedBox.shrink()),
+              child: Text(
+                hint,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.1,
+                  fontWeight: showEquals ? FontWeight.w600 : FontWeight.w500,
+                  color: isNegative ? colors.expense : colors.muted,
+                ),
+              ),
             ),
           ),
           // ── 主行：¥ + 大数字 + 光标 ──
@@ -1438,11 +1427,11 @@ class _AmountCard extends StatelessWidget {
                   '¥',
                   style: Theme.of(context).textTheme.titleLarge?.copyWith(
                     color: colors.muted,
-                    fontWeight: FontWeight.w700,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
+                const SizedBox(width: 5),
+                Flexible(
                   child: _ScrollingAmount(
                     text: mainText,
                     placeholder: '0.00',
@@ -1511,14 +1500,9 @@ class _ScrollingAmount extends StatelessWidget {
       softWrap: false,
       style: base?.copyWith(
         color: color,
-        fontWeight: FontWeight.w800,
-        // 字距按字号推导（见 AppText.tracking），不再写死 0。
-        //
-        // 原先写 0 的理由是「位数变化时数字不左右抖」，但防抖靠的是下一行的
-        // 等宽数字特性：字距是给**每个**字符统一加的，加多少都不影响同位数
-        // 字符的对齐。零字距在这个字号上只是让数字显松散。
+        fontWeight: FontWeight.w700,
+        // 数字等宽跟随全局排版设置。
         letterSpacing: AppText.tracking(numberSize),
-        fontFeatures: const [FontFeature.tabularFigures()],
       ),
     );
 
@@ -1543,12 +1527,7 @@ class _ScrollingAmount extends StatelessWidget {
   }
 }
 
-/// 键盘上方的日期/时刻条：两枚并排的小胶囊，点击各自唤起选择器。
-///
-/// 原先它是滚动区里的「时间」卡片 + 今天/昨天快捷键，占掉近三行高度，
-/// 而实际改动频率远低于金额和分类。现在挪到备注同一层的常驻面板顶部：
-/// 日期始终可见、随手可改，又不再和分类网格争夺竖向空间。
-/// 快捷键去掉了——默认就是今天，选别的日子走日历更直接。
+/// 金额下方的工具条。跨年长日期也要给右侧地点和清除按钮留出空间。
 class _DateTimeBar extends StatelessWidget {
   const _DateTimeBar({
     required this.date,
@@ -1594,29 +1573,34 @@ class _DateTimeBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        _DateTimeChip(
-          icon: FLucideIcons.calendarDays,
-          label: _dateLabel,
-          onTap: onPickDate,
-        ),
-        const SizedBox(width: 8),
-        _DateTimeChip(
-          icon: FLucideIcons.clock,
-          label: _clock(time),
-          onTap: onPickTime,
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _LocationChip(
-            place: place,
-            fetching: locationFetching,
-            onTap: onLocationTap,
-            onClear: onLocationClear,
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.46),
+            child: _DateTimeChip(
+              icon: FLucideIcons.calendarDays,
+              label: _dateLabel,
+              onTap: onPickDate,
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 8),
+          _DateTimeChip(
+            icon: FLucideIcons.clock,
+            label: _clock(time),
+            onTap: onPickTime,
+          ),
+          const SizedBox(width: 4),
+          Expanded(
+            child: _LocationChip(
+              place: place,
+              fetching: locationFetching,
+              onTap: onLocationTap,
+              onClear: onLocationClear,
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -1652,8 +1636,9 @@ class _LocationChip extends StatelessWidget {
         canRequestFocus: false,
         borderRadius: context.radii.chipAll,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 7, 6, 7),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
             children: [
               if (fetching)
                 SizedBox(
@@ -1665,9 +1650,13 @@ class _LocationChip extends StatelessWidget {
                   ),
                 )
               else
-                Icon(FLucideIcons.mapPin, size: 14, color: colors.primary),
-              const SizedBox(width: 6),
-              Expanded(
+                Icon(
+                  FLucideIcons.mapPin,
+                  size: 14,
+                  color: hasPlace ? colors.primary : colors.muted,
+                ),
+              const SizedBox(width: 4),
+              Flexible(
                 child: Text(
                   fetching
                       ? '定位中'
@@ -1679,8 +1668,8 @@ class _LocationChip extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.1,
-                    fontWeight: FontWeight.w600,
-                    color: colors.ink,
+                    fontWeight: FontWeight.w500,
+                    color: hasPlace ? colors.ink : colors.muted,
                   ),
                 ),
               ),
@@ -1701,7 +1690,7 @@ class _LocationChip extends StatelessWidget {
   }
 }
 
-/// 日期/时刻胶囊：白底小药丸，图标 + 一行文字，整块可点。
+/// 日期和时刻分别唤起选择器。
 class _DateTimeChip extends StatelessWidget {
   const _DateTimeChip({
     required this.icon,
@@ -1726,19 +1715,24 @@ class _DateTimeChip extends StatelessWidget {
         canRequestFocus: false,
         borderRadius: context.radii.chipAll,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 14, color: colors.primary),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.1,
-                  fontWeight: FontWeight.w600,
-                  color: colors.ink,
+              Icon(icon, size: 14, color: colors.muted),
+              const SizedBox(width: 5),
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.1,
+                      fontWeight: FontWeight.w500,
+                      color: colors.ink,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -2062,7 +2056,7 @@ class _NumericKeypad extends StatelessWidget {
   /// 键盘区自身的高度：4 行按键 + 3 道行距 + 底部留白。
   static const double _keysHeight = _keyHeight * 4 + _gap * 3 + 10;
 
-  /// 面板去掉键盘区后的高度：显示条 72 + 日期条约 38 + 备注行 62。
+  /// 面板去掉键盘区后的高度：显示条 70 + 日期条约 35 + 备注行 62。
   ///
   /// 日期胶囊的高度由文字度量决定、不是写死的，所以这里取的是含余量的估值；
   /// 估小了会导致「判断说装得下、实际差几个像素」，因此宁可往大了算。
@@ -2080,7 +2074,7 @@ class _NumericKeypad extends StatelessWidget {
         // canvasBase：常驻输入面板必须是实底。它压在账单图片背板之上，
         // 半透明会让数字键盘上浮着一张照片。
         color: colors.canvasBase,
-        border: Border(top: BorderSide(color: colors.line)),
+        border: Border(top: BorderSide(color: colors.lineSoft)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -2099,8 +2093,9 @@ class _NumericKeypad extends StatelessWidget {
           ),
           // 日期 / 时刻：放在备注上方，与输入区同层，随手可改。
           if (!templateMode)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+            Container(
+              color: colors.surface,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: _DateTimeBar(
                 date: date,
                 time: time,
@@ -2125,7 +2120,7 @@ class _NumericKeypad extends StatelessWidget {
                   ),
                 ),
                 if (!templateMode) ...[
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 6),
                   _ImageEntry(
                     count: imageCount,
                     preview: imagePreview,
@@ -2144,7 +2139,7 @@ class _NumericKeypad extends StatelessWidget {
   /// 数字键盘区。空间不够时整块从面板里摘掉，理由见类文档。
   Widget _keys() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 10),
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -2257,7 +2252,7 @@ class _NumKey extends StatelessWidget {
               : Text(
                   value == '-' ? '−' : value,
                   style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+                    fontWeight: isSymbol ? FontWeight.w600 : FontWeight.w500,
                     color: isSymbol
                         ? (symbolColor ?? colors.primary)
                         : colors.ink,
@@ -2287,12 +2282,15 @@ class _AgainKey extends StatelessWidget {
         onTap: onTap,
         borderRadius: context.radii.blockAll,
         child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: enabled ? colors.muted : colors.line,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: enabled ? colors.ink : colors.inactive,
+              ),
             ),
           ),
         ),
@@ -2318,6 +2316,7 @@ class _SaveKey extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final foreground = colors.onAction;
     return Material(
       color: enabled ? accent : colors.surface,
       borderRadius: context.radii.blockAll,
@@ -2326,19 +2325,19 @@ class _SaveKey extends StatelessWidget {
         borderRadius: context.radii.blockAll,
         child: Center(
           child: loading
-              ? const SizedBox(
+              ? SizedBox(
                   width: 20,
                   height: 20,
                   child: CircularProgressIndicator(
                     strokeWidth: 2,
-                    color: Colors.white,
+                    color: foreground,
                   ),
                 )
               : Text(
                   '保存',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: enabled ? Colors.white : colors.muted,
+                    fontWeight: FontWeight.w600,
+                    color: enabled ? foreground : colors.inactive,
                   ),
                 ),
         ),

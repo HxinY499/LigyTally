@@ -11,6 +11,7 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/hero_skin.dart';
 import '../../../core/theme/sign_palette.dart';
+import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import 'accent_color_sheet.dart';
 import 'app_icon_picker_sheet.dart';
@@ -62,7 +63,7 @@ class AppearanceScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 40),
           sliver: SliverList.list(
             children: [
-              const _AppearancePreview(),
+              _AppearancePreview(config: config),
               const SizedBox(height: 18),
 
               const SectionLabel('风格'),
@@ -128,7 +129,10 @@ class AppearanceScreen extends ConsumerWidget {
                   SettingsItem(
                     icon: FLucideIcons.hash,
                     title: '金额千分位',
-                    subtitle: '19,042.60',
+                    subtitle: formatMoney(
+                      1904260,
+                      grouped: config.moneyGrouped,
+                    ),
                     trailing: AppSwitch(
                       value: config.moneyGrouped,
                       onChange: notifier.setMoneyGrouped,
@@ -248,7 +252,7 @@ class AppearanceScreen extends ConsumerWidget {
     final picked = await showAppearanceOptionSheet<SignPalette>(
       context,
       title: '收支配色',
-      caption: '只换支出和收入两个数字的颜色。删除、报错这些地方一直是红的，不跟着翻。',
+      caption: '调整收支颜色，不影响删除和错误提示。',
       current: config.signPalette,
       options: const [
         AppearanceOption(
@@ -276,7 +280,7 @@ class AppearanceScreen extends ConsumerWidget {
     final picked = await showAppearanceOptionSheet<AppDensityLevel>(
       context,
       title: '显示密度',
-      caption: '同时缩放字号和行高。系统里调过的字号仍然生效，这一档是在它之上再乘一次。',
+      caption: '在系统字号的基础上调整文字大小和行间距。',
       current: config.density,
       options: const [
         AppearanceOption(
@@ -310,7 +314,7 @@ class AppearanceScreen extends ConsumerWidget {
     final picked = await showAppearanceOptionSheet<HeroCardStyle>(
       context,
       title: '摘要卡样式',
-      caption: '明细页和统计页顶部是同一张卡，一起变。',
+      caption: '同时应用于明细和统计页。',
       current: config.heroStyle,
       options: const [
         AppearanceOption(
@@ -322,13 +326,13 @@ class AppearanceScreen extends ConsumerWidget {
         AppearanceOption(
           value: HeroCardStyle.solid,
           label: '纯色',
-          caption: '安静一档，深色下不刺眼',
+          caption: '低饱和度的主题色底',
           icon: FLucideIcons.square,
         ),
         AppearanceOption(
           value: HeroCardStyle.outline,
           label: '描边',
-          caption: '白面 + 主色描边，整页只剩白卡',
+          caption: '使用卡片底色和主题色细边框',
           icon: FLucideIcons.squareDashed,
         ),
       ],
@@ -371,7 +375,7 @@ class AppearanceScreen extends ConsumerWidget {
     final picked = await showAppearanceOptionSheet<MotionLevel>(
       context,
       title: '动效强度',
-      caption: '缩放全应用的动画时长，也换掉页面之间的转场。',
+      caption: '调整动画时长和页面转场。',
       current: config.motion,
       options: const [
         AppearanceOption(
@@ -389,7 +393,7 @@ class AppearanceScreen extends ConsumerWidget {
         AppearanceOption(
           value: MotionLevel.off,
           label: '关闭',
-          caption: '点了就到，什么都不动',
+          caption: '即时切换',
           icon: FLucideIcons.zapOff,
         ),
       ],
@@ -420,16 +424,13 @@ class AppearanceScreen extends ConsumerWidget {
 
 /// 页面顶部的共享样张：Hero 卡 + 一行账单 + 一颗通栏按钮。
 ///
-/// 挑这三样是因为它们正好覆盖三档圆角（卡片 / 卡内小块 / 浮层按钮），
-/// 同时也是主题色出场面积最大的三处。只放一张卡的话，用户看不出
-/// 「弹窗按钮会跟着变多圆」。
-///
-/// 样张里的每一个颜色都从 [HeroSkin] 取，不写死白色：摘要卡样式选到
-/// 「描边」时卡面会变白，写死的白字在样张里会先消失一次。
+/// 样张沿用真实卡面、收支色和金额格式，随外观选项即时刷新。
 ///
 /// 通栏上写「按钮」而不是「确定」：这是示意块，不是操作，写成确定会让人去点。
 class _AppearancePreview extends StatelessWidget {
-  const _AppearancePreview();
+  const _AppearancePreview({required this.config});
+
+  final AppearanceConfig config;
 
   static const _morph = Duration(milliseconds: 200);
   static const _curve = Curves.easeOutCubic;
@@ -445,12 +446,12 @@ class _AppearancePreview extends StatelessWidget {
     return AnimatedContainer(
       duration: morph,
       curve: _curve,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       // 外框代表「浮层」这一档，是全应用最大的圆角。
       decoration: BoxDecoration(
         color: colors.canvasBase,
         borderRadius: radii.sheetAll,
-        border: Border.all(color: colors.line),
+        border: Border.all(color: colors.lineSoft),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -477,15 +478,29 @@ class _AppearancePreview extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 4),
-                Text(
-                  '1,280.00',
-                  // 26 不是金额字阶里的一档，是为这块 60 高的样张挑的尺寸；
-                  // 字距仍走全局规则，样张的观感才和真卡一致。
-                  style: AppText.money(
-                    26,
-                    color: hero.foreground,
-                    weight: FontWeight.w800,
-                    height: 1.1,
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.baseline,
+                    textBaseline: TextBaseline.alphabetic,
+                    children: [
+                      Text(
+                        '¥',
+                        style: AppText.money(
+                          16,
+                          color: hero.foregroundSoft,
+                          weight: FontWeight.w500,
+                        ).copyWith(letterSpacing: 1.5),
+                      ),
+                      Text(
+                        formatMoneyDigits(128000, grouped: config.moneyGrouped),
+                        style: AppText.money(
+                          AppText.moneyLg,
+                          color: hero.foreground,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -495,7 +510,10 @@ class _AppearancePreview extends StatelessWidget {
           AnimatedContainer(
             duration: morph,
             curve: _curve,
-            padding: const EdgeInsets.all(10),
+            padding: EdgeInsets.symmetric(
+              horizontal: 12,
+              vertical: context.density.space(12),
+            ),
             decoration: BoxDecoration(
               color: colors.surface,
               borderRadius: radii.cardAll,
@@ -503,22 +521,7 @@ class _AppearancePreview extends StatelessWidget {
             ),
             child: Row(
               children: [
-                AnimatedContainer(
-                  duration: morph,
-                  curve: _curve,
-                  width: 32,
-                  height: 32,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: colors.primarySoft,
-                    borderRadius: radii.chipAll,
-                  ),
-                  child: Icon(
-                    FLucideIcons.utensils,
-                    size: 16,
-                    color: colors.primary,
-                  ),
-                ),
+                CategoryIconBadge.ledger(iconKey: 'meal', colors: colors),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Column(
@@ -528,29 +531,23 @@ class _AppearancePreview extends StatelessWidget {
                         '午餐',
                         style: TextStyle(
                           fontSize: 14,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: FontWeight.w500,
                           color: colors.ink,
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      AnimatedContainer(
-                        duration: morph,
-                        curve: _curve,
-                        height: 8,
-                        width: 96,
-                        decoration: BoxDecoration(
-                          color: colors.fill,
-                          borderRadius: radii.blockAll,
-                        ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '12:30',
+                        style: TextStyle(fontSize: 12, color: colors.muted),
                       ),
                     ],
                   ),
                 ),
                 Text(
-                  '-32.00',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
+                  '-${formatMoney(3200)}',
+                  style: AppText.money(
+                    AppText.moneySm,
+                    weight: FontWeight.w600,
                     color: colors.expense,
                   ),
                 ),
@@ -564,15 +561,15 @@ class _AppearancePreview extends StatelessWidget {
             height: 36,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-              border: Border.all(color: colors.primary, width: 1.5),
+              color: colors.action,
               borderRadius: radii.sheetAll,
             ),
             child: Text(
               '按钮',
               style: TextStyle(
                 fontSize: 13.5,
-                fontWeight: FontWeight.w700,
-                color: colors.primary,
+                fontWeight: FontWeight.w600,
+                color: colors.onAction,
               ),
             ),
           ),

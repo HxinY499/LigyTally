@@ -94,21 +94,21 @@ class AppColors extends ThemeExtension<AppColors> {
   static const light = AppColors(
     brightness: Brightness.light,
     ink: Color(0xFF17211E),
-    muted: Color(0xFF65716D),
-    inactive: Color(0xFF9AA3A0),
+    muted: Color(0xFF606D6A),
+    inactive: Color(0xFF828E8B),
     faint: Color(0xFFC2CBC6),
-    canvasBase: Color(0xFFF5F5F5),
+    canvasBase: Color(0xFFF4F6F6),
     surface: Color(0xFFFFFFFF),
-    line: Color(0xFFDCDCDC),
-    lineSoft: Color(0xFFEDEDED),
-    fill: Color(0xFFF1F3F2),
+    line: Color(0xFFDCE2E1),
+    lineSoft: Color(0xFFE9EDEC),
+    fill: Color(0xFFF0F3F3),
     primary: Color(0xFF5190F2),
     primarySoft: Color(0xFFE3EDFD),
-    expense: Color(0xFFD55A46),
-    expenseSoft: Color(0xFFF8E8E4),
-    income: Color(0xFF2E7D32),
-    incomeSoft: Color(0xFFE8F5E9),
-    danger: Color(0xFFD55A46),
+    expense: Color(0xFFB74739),
+    expenseSoft: Color(0xFFFCF1EF),
+    income: Color(0xFF197458),
+    incomeSoft: Color(0xFFEBF6F2),
+    danger: Color(0xFFBC3E32),
     dangerSoft: Color(0xFFF8E8E4),
     success: Color(0xFF2E7D32),
     accent: Color(0xFFE5A62E),
@@ -134,16 +134,16 @@ class AppColors extends ThemeExtension<AppColors> {
     inactive: Color(0xFF79837E),
     faint: Color(0xFF5C6661),
     canvasBase: Color(0xFF101413),
-    surface: Color(0xFF1A201E),
-    line: Color(0xFF2E3633),
-    lineSoft: Color(0xFF242B29),
-    fill: Color(0xFF252D2A),
+    surface: Color(0xFF1B2120),
+    line: Color(0xFF333B39),
+    lineSoft: Color(0xFF29302F),
+    fill: Color(0xFF262E2C),
     primary: Color(0xFF6FA5F5),
     primarySoft: Color(0xFF1E2C41),
-    expense: Color(0xFFEC7C64),
-    expenseSoft: Color(0xFF37231F),
-    income: Color(0xFF6BBE70),
-    incomeSoft: Color(0xFF1B2C1D),
+    expense: Color(0xFFF19786),
+    expenseSoft: Color(0xFF342827),
+    income: Color(0xFF79D4B2),
+    incomeSoft: Color(0xFF1C302A),
     danger: Color(0xFFEC7C64),
     dangerSoft: Color(0xFF37231F),
     success: Color(0xFF6BBE70),
@@ -208,7 +208,6 @@ class AppColors extends ThemeExtension<AppColors> {
   ///
   /// 独立于 [expense] 存在，因为它绝不能跟着收支配色翻转——用户为了看
   /// 股票把支出调成绿色，不该顺手把「删除分类」的确认按钮也变成绿的。
-  /// 默认皮肤下两者同色，所以这次拆分对默认外观是零变化。
   final Color danger;
   final Color dangerSoft;
 
@@ -238,7 +237,7 @@ class AppColors extends ThemeExtension<AppColors> {
   /// 设计上一律用**两层叠加**而不是单层：
   /// - 近距离一层（offset 1~2、blur 小）压出卡片边界，替代描边。
   ///   描边在浅灰底上会压出一道灰线显脏，用极淡阴影收边更干净。
-  /// - 远距离一层（offset 8、blur 大）做柔光，让卡片从背景「浮」起来。
+  /// - 远距离一层（offset 4、blur 大）做柔光，让卡片从背景「浮」起来。
   ///
   /// 单层阴影要么太硬（边界锐利像描边），要么糊成一团灰（把底色压暗），
   /// 两层分工才能既有边界又有空气感。
@@ -267,6 +266,13 @@ class AppColors extends ThemeExtension<AppColors> {
   /// [kWallpaperOpacityMax]），那时这条蒙版等于没有。它们自己会铺一层局部
   /// 实色，见 `AppChromeGlass`。卡片则一直用 [surface]，是实底。
   Color get canvas => hasWallpaper ? Colors.transparent : canvasBase;
+
+  /// 浅色界面的实心按钮和小字用更深的同色系；降低明度时同步收一点饱和度。
+  Color get action => isDark || primary.computeLuminance() <= 0.16
+      ? primary
+      : withRelativeLuminance(scaleSaturation(primary, 0.78), 0.16);
+
+  Color get onAction => isDark ? canvasBase : Colors.white;
 
   /// 当前档位下 Hero 卡的整套卡面 + 前景色。
   ///
@@ -308,7 +314,7 @@ class AppColors extends ThemeExtension<AppColors> {
         return HeroSkin(
           style: heroStyle,
           color: surface,
-          side: BorderSide(color: primary, width: 1.5),
+          side: BorderSide(color: Color.lerp(surface, primary, 0.56)!),
           // 中性阴影而不是带主色的那套：卡面已经是白的，彩色光晕会在
           // 白卡下面露出一圈脏边。
           shadow: shadowCard,
@@ -331,16 +337,8 @@ class AppColors extends ThemeExtension<AppColors> {
   /// 两张卡必须是同一条渐变——它们是同一个视觉元素在两屏上的两次出现，
   /// 各存一份色停的话，以后调其中一张另一张不会跟着变。
   ///
-  /// 做法是「手挑三色停 → 转到当前主题色的色相 → 钉回原色停的相对亮度」，
-  /// 两步都不能省：
-  /// - 不能「从 [primary] 沿明度轴现算」。手挑的色停是边压暗边降饱和的
-  ///   （浅色饱和度从 0.86 收到 0.65），只挪明度会得到一支电光蓝，深色那套
-  ///   刻意压暗（深页面里高亮卡会刺眼）也一起丢掉。
-  /// - 不能只转色相。HSL 明度相同时青色比蓝色亮得多，纯转色相会让青色主题
-  ///   下的白字压在 #6BF7ED 上，对比度从 2.56 掉到 1.30，等于看不见。
-  ///
-  /// 所以卡上白字的对比度与选了哪个主题色无关（但它本身只有 2.56:1，
-  /// 靠 38/40px 的字重撑可读性，不是 AA）。
+  /// 按自选色相、浓淡重染每个色停，再还原其相对亮度，确保切到明亮的青、
+  /// 黄等色相时，高光上的浅色小字仍有足够对比。
   LinearGradient get heroGradient {
     final rotation = accentHueRotation;
     final saturation = accentSaturationScale;
@@ -397,35 +395,11 @@ class AppColors extends ThemeExtension<AppColors> {
       primarySoft: soft,
       pressed: primary.withValues(alpha: isDark ? 0.12 : 0.06),
       ripple: primary.withValues(alpha: isDark ? 0.08 : 0.04),
-      shadowHeroPrimary: isDark
-          ? [
-              BoxShadow(
-                color: Color.lerp(
-                  primary,
-                  const Color(0xFF000000),
-                  0.12,
-                )!.withValues(alpha: 0.18),
-                offset: const Offset(0, 8),
-                blurRadius: 24,
-              ),
-              const BoxShadow(
-                color: Color(0x4D000000),
-                offset: Offset(0, 2),
-                blurRadius: 6,
-              ),
-            ]
-          : [
-              BoxShadow(
-                color: primary.withValues(alpha: 0.20),
-                offset: const Offset(0, 8),
-                blurRadius: 24,
-              ),
-              BoxShadow(
-                color: primary.withValues(alpha: 0.10),
-                offset: const Offset(0, 2),
-                blurRadius: 6,
-              ),
-            ],
+      shadowHeroPrimary: [
+        for (final shadow
+            in isDark ? _shadowHeroPrimaryDark : _shadowHeroPrimaryLight)
+          shadow.copyWith(color: primary.withValues(alpha: shadow.color.a)),
+      ],
     );
   }
 
@@ -584,39 +558,22 @@ class AppColors extends ThemeExtension<AppColors> {
 /// 色值用带蓝的深灰 `#101828` 而不是纯黑——纯黑阴影在浅灰底上会发脏，
 /// 略带冷色调更接近真实环境光。
 const _shadowCardLight = [
-  BoxShadow(color: Color(0x0A101828), offset: Offset(0, 1), blurRadius: 2),
-  BoxShadow(color: Color(0x0F101828), offset: Offset(0, 8), blurRadius: 24),
+  BoxShadow(color: Color(0x08101828), offset: Offset(0, 1), blurRadius: 2),
+  BoxShadow(color: Color(0x07101828), offset: Offset(0, 4), blurRadius: 14),
 ];
 
-/// 深色下阴影必须更黑更重才看得见：浅色那套 4%~6% 的灰压在深底上
-/// 完全消失，卡片会和页底糊成一片。
+/// 深色下提高近层阴影的对比度，保留卡片边界。
 const _shadowCardDark = [
-  BoxShadow(color: Color(0x40000000), offset: Offset(0, 1), blurRadius: 2),
-  BoxShadow(color: Color(0x59000000), offset: Offset(0, 8), blurRadius: 24),
+  BoxShadow(color: Color(0x24000000), offset: Offset(0, 1), blurRadius: 2),
+  BoxShadow(color: Color(0x29000000), offset: Offset(0, 4), blurRadius: 14),
 ];
 
 /// Hero 卡的手挑色停（默认蓝）。见 [AppColors.heroGradient]。
-///
-/// ## 三停之间为什么靠得这么近
-///
-/// 色停的**跨度**决定这块面被读成什么：跨度大时人先看到「一条渐变」（一个
-/// 效果），跨度小时才看到「一块有体积的蓝」（一个物体）。要后者，就得把两端
-/// 往中间收——现在首尾停相对中间停各只差约 6% 亮度，肉眼几乎分不出色阶，
-/// 只感觉这块面「有厚度」。
-///
-/// 体积感因此不再靠这条渐变独自承担，而是交给叠在上面的那层径向高光
-/// （见 [HeroSkin.sheen]）：线性渐变负责整块面的基调，径向高光负责光的落点。
-/// 这也是压缩跨度不会让卡片变平的原因。
-///
-/// 顺带把白字最坏情况的对比度抬了一档：最亮那停从 `#6BA3F7` 收到 `#5E95F1`，
-/// 而它正是原先对比度最低（2.56:1）的位置。
-///
-/// 中间停一位都不能动：[AppColors.hero] 的纯色档直接取它铺满卡面，
-/// 改了会让「渐变 → 纯色」两档之间跳色。
+/// 最亮一端给高光留出余量；纯色档直接复用中间色。
 const _heroGradientLight = LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
-  colors: [Color(0xFF5E95F1), Color(0xFF4A7FE8), Color(0xFF416EDD)],
+  colors: [Color(0xFF335D9D), Color(0xFF294D85), Color(0xFF233E67)],
   stops: [0.0, 0.55, 1.0],
 );
 
@@ -624,19 +581,19 @@ const _heroGradientLight = LinearGradient(
 const _heroGradientDark = LinearGradient(
   begin: Alignment.topLeft,
   end: Alignment.bottomRight,
-  colors: [Color(0xFF4576D2), Color(0xFF3A65C4), Color(0xFF3256B2)],
+  colors: [Color(0xFF2B4D7E), Color(0xFF223E66), Color(0xFF1B304E)],
   stops: [0.0, 0.55, 1.0],
 );
 
 const _shadowHeroPrimaryLight = [
-  BoxShadow(color: Color(0x335190F2), offset: Offset(0, 8), blurRadius: 24),
-  BoxShadow(color: Color(0x1A5190F2), offset: Offset(0, 2), blurRadius: 6),
+  BoxShadow(color: Color(0x195190F2), offset: Offset(0, 5), blurRadius: 16),
+  BoxShadow(color: Color(0x105190F2), offset: Offset(0, 1), blurRadius: 3),
 ];
 
 /// 深色下彩色光晕要收一半：深底上的高饱和光晕会糊成一团发光的雾。
 const _shadowHeroPrimaryDark = [
-  BoxShadow(color: Color(0x2E4A7FE8), offset: Offset(0, 8), blurRadius: 24),
-  BoxShadow(color: Color(0x4D000000), offset: Offset(0, 2), blurRadius: 6),
+  BoxShadow(color: Color(0x0D6FA5F5), offset: Offset(0, 5), blurRadius: 16),
+  BoxShadow(color: Color(0x086FA5F5), offset: Offset(0, 1), blurRadius: 3),
 ];
 
 /// 取色板 / 圆角阶梯的终端写法：`context.colors.ink`、`context.radii.card`。
@@ -747,10 +704,11 @@ ThemeData buildAppTheme({
       titleSpacing: 4,
       systemOverlayStyle: colors.systemOverlayStyle,
       iconTheme: IconThemeData(color: colors.ink, size: 22),
-      titleTextStyle: _flat(
-        text.titleLarge,
-        colors,
-      ).copyWith(fontSize: 20, fontWeight: FontWeight.w800, letterSpacing: 0.2),
+      titleTextStyle: _flat(text.titleLarge, colors).copyWith(
+        fontSize: 20,
+        fontWeight: FontWeight.w600,
+        letterSpacing: -0.2,
+      ),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
@@ -772,7 +730,7 @@ ThemeData buildAppTheme({
     dividerTheme: DividerThemeData(color: colors.line, thickness: 1),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: colors.surface,
+      fillColor: colors.fill,
       border: OutlineInputBorder(
         borderRadius: radius.blockAll,
         borderSide: BorderSide(color: colors.line),
@@ -783,17 +741,19 @@ ThemeData buildAppTheme({
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: radius.blockAll,
-        borderSide: BorderSide(color: colors.primary, width: 1.5),
+        borderSide: BorderSide(color: colors.action, width: 1.5),
       ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         minimumSize: const Size(0, 50),
+        backgroundColor: colors.action,
+        foregroundColor: colors.onAction,
         shape: RoundedRectangleBorder(borderRadius: radius.blockAll),
         textStyle: _flat(
           text.labelLarge,
           colors,
-        ).copyWith(color: Colors.white, fontWeight: FontWeight.w700),
+        ).copyWith(fontWeight: FontWeight.w600),
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(

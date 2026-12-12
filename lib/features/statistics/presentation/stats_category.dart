@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_density.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import 'category_transactions_sheet.dart';
@@ -163,18 +165,23 @@ class _CategoryCompositionState extends State<CategoryComposition> {
       children: [
         Row(
           children: [
-            // 环形图给固定宽度而不是 flex：flex 会让环随图例文字长度变形。
-            SizedBox(
-              width: 172,
-              child: CategoryDonut(
-                slices: slices,
-                totalCents: total,
-                centerLabel: widget.kind == 0 ? '总支出' : '总收入',
-                selectedIndex: _selected,
-                onSelect: _select,
+            // 只缩放整张图，窄屏也给图例留出一半宽度。
+            Expanded(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: SizedBox.square(
+                  dimension: 172,
+                  child: CategoryDonut(
+                    slices: slices,
+                    totalCents: total,
+                    centerLabel: widget.kind == 0 ? '总支出' : '总收入',
+                    selectedIndex: _selected,
+                    onSelect: _select,
+                  ),
+                ),
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -192,8 +199,7 @@ class _CategoryCompositionState extends State<CategoryComposition> {
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        Divider(height: 20, color: stats.divider, thickness: 1),
+        Divider(height: 30, color: stats.divider, thickness: 0),
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: Text(
@@ -251,10 +257,10 @@ class _LegendRow extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: AnimatedOpacity(
-        duration: StatsTokens.durTap,
-        opacity: dimmed ? 0.4 : 1,
+        duration: context.motion(StatsTokens.durTap),
+        opacity: dimmed ? 0.55 : 1,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
+          padding: context.density.vertical(7),
           child: Row(
             children: [
               Container(
@@ -262,10 +268,10 @@ class _LegendRow extends StatelessWidget {
                 height: 8,
                 decoration: BoxDecoration(
                   color: slice.color,
-                  borderRadius: BorderRadius.circular(2),
+                  shape: BoxShape.circle,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: Text(
                   slice.label,
@@ -322,8 +328,8 @@ class CategoryRankRow extends StatelessWidget {
     final stats = StatsTokens.of(context);
     final ratio = totalCents == 0 ? 0.0 : item.totalCents / totalCents;
     return AnimatedOpacity(
-      duration: StatsTokens.durTap,
-      opacity: dimmed ? 0.45 : 1,
+      duration: context.motion(StatsTokens.durTap),
+      opacity: dimmed ? 0.55 : 1,
       child: Material(
         color: highlighted ? color.withValues(alpha: 0.07) : Colors.transparent,
         borderRadius: BorderRadius.circular(stats.radiusInner),
@@ -331,7 +337,7 @@ class CategoryRankRow extends StatelessWidget {
         child: InkWell(
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
+            padding: context.density.vertical(11),
             child: Row(
               children: [
                 // 底座跟着全应用统一成圆片（原来这一处是圆角方块）。底色只能
@@ -339,7 +345,7 @@ class CategoryRankRow extends StatelessWidget {
                 CategoryIconBadge(
                   iconKey: item.iconKey,
                   color: color,
-                  background: color.withValues(alpha: 0.12),
+                  background: color.withValues(alpha: 0.09),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -347,33 +353,28 @@ class CategoryRankRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              item.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: stats.rowTitle,
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Text(
-                            formatMoney(item.totalCents, grouped: grouped),
-                            style: stats.rowAmount,
-                          ),
-                        ],
+                      StatsCategoryLine(
+                        name: item.name,
+                        amount: formatMoney(item.totalCents, grouped: grouped),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 4),
                       Row(
                         children: [
                           Expanded(
                             child: StatsRatioBar(ratio: ratio, color: color),
                           ),
                           const SizedBox(width: 10),
-                          Text(
-                            '${(ratio * 100).toStringAsFixed(1)}% · ${item.entryCount} 笔',
-                            style: stats.rowMeta,
+                          // 笔数位数变化时保持各行占比条等长。
+                          SizedBox(
+                            width: 88,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerRight,
+                              child: Text(
+                                '${(ratio * 100).toStringAsFixed(1)}% · ${item.entryCount} 笔',
+                                style: stats.rowMeta,
+                              ),
+                            ),
                           ),
                         ],
                       ),
@@ -382,7 +383,7 @@ class CategoryRankRow extends StatelessWidget {
                 ),
                 // 可下钻的提示。点击行为从「就地高亮」换成「弹出明细」后，
                 // 行内不再有任何即时视觉变化，没有这个箭头用户不会想到能点。
-                const SizedBox(width: 2),
+                const SizedBox(width: 6),
                 Icon(
                   FLucideIcons.chevronRight,
                   size: 15,

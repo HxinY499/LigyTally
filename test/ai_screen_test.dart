@@ -261,12 +261,11 @@ void main() {
     expect(find.textContaining('复杂分析'), findsNothing);
   });
 
-  testWidgets('配置 Key 后可以打开会话列表', (tester) async {
+  Future<void> pumpConfigured(WidgetTester tester, Size size) async {
     SharedPreferences.setMockInitialValues({});
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.reset);
 
     final database = AppDatabase.forTesting(NativeDatabase.memory());
     final mediaRoot = Directory.systemTemp.createTempSync('ligy_ai_screen_');
@@ -288,7 +287,38 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
 
+  testWidgets('窄屏下建议改为单列，键盘弹起后仍可编辑长草稿及切换模型', (tester) async {
+    await pumpConfigured(tester, const Size(320, 640));
+    final first = tester.getRect(find.text('这个月花了多少？'));
+    final second = tester.getRect(find.text('本月哪类花得最多？'));
+    expect(second.top, greaterThan(first.bottom));
+    expect(find.byTooltip('切换模型'), findsOneWidget);
+    await tester.tap(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 285);
+    await tester.enterText(
+      find.byType(TextField),
+      List.filled(10, '午餐 28 元').join('\n'),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(
+      tester.getBottomRight(find.byTooltip('发送')).dy,
+      lessThanOrEqualTo(355),
+    );
+    expect(find.byTooltip('切换模型').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('思考强度').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('配置 Key 后可以打开会话列表', (tester) async {
+    await pumpConfigured(tester, const Size(390, 844));
+    expect(find.byTooltip('切换模型'), findsOneWidget);
+    expect(find.byTooltip('思考强度'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('这个月花了多少？')).dy,
+      tester.getTopLeft(find.text('本月哪类花得最多？')).dy,
+    );
     expect(find.text('问问你的账本'), findsOneWidget);
     expect(find.byTooltip('会话列表'), findsNothing);
     expect(find.byTooltip('新建会话'), findsOneWidget);

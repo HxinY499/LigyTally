@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
+import '../../../core/theme/app_density.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_message_share.dart';
 import '../application/ai_turn_format.dart';
@@ -44,12 +46,11 @@ class AiTurnBody extends StatelessWidget {
     return DefaultTextStyle.merge(
       style: theme.textStyle.copyWith(color: theme.assistantTextColor),
       child: Padding(
-        padding: EdgeInsets.only(bottom: theme.messageSpacing),
+        padding: EdgeInsets.only(bottom: context.density.space(7)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (fixedMs != null || startedAt != null)
-              AiTurnLabel(fixedMs: fixedMs, startedAt: startedAt),
+            AiTurnLabel(fixedMs: fixedMs, startedAt: startedAt),
             if (content.process.isNotEmpty)
               _WorkProcess(
                 pieces: content.process,
@@ -72,6 +73,72 @@ class AiTurnBody extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProcessToggle extends StatelessWidget {
+  const _ProcessToggle({
+    required this.icon,
+    required this.label,
+    required this.open,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool open;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Semantics(
+      button: true,
+      expanded: open,
+      child: Material(
+        color: colors.surface,
+        borderRadius: context.radii.chipAll,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 15,
+                  color: open ? colors.action : colors.muted,
+                ),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.3,
+                      fontWeight: FontWeight.w500,
+                      color: colors.muted,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                AnimatedRotation(
+                  turns: open ? 0.5 : 0,
+                  duration: context.motion(const Duration(milliseconds: 180)),
+                  child: Icon(
+                    FLucideIcons.chevronDown,
+                    size: 14,
+                    color: colors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -120,47 +187,19 @@ class _WorkProcessState extends State<_WorkProcess> {
     );
     if (widget.working || processStaysOpen(widget.pieces)) return body;
 
-    final colors = context.colors;
-    final muted = colors.muted;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(
-          button: true,
-          expanded: _open,
+        _ProcessToggle(
+          open: _open,
+          icon: FLucideIcons.listTree,
           label: workProcessLabel(widget.pieces),
-          child: InkWell(
-            onTap: () => setState(() {
-              _pinned = true;
-              _open = !_open;
-            }),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(FLucideIcons.listTree, size: 15, color: muted),
-                  const SizedBox(width: 6),
-                  Text(
-                    workProcessLabel(widget.pieces),
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
-                      height: 1.3,
-                    ),
-                  ),
-                  Icon(
-                    _open ? FLucideIcons.chevronUp : FLucideIcons.chevronDown,
-                    size: 14,
-                    color: muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
+          onTap: () => setState(() {
+            _pinned = true;
+            _open = !_open;
+          }),
         ),
+        const SizedBox(height: 8),
         AiDownwardReveal(
           open: _open,
           child: Padding(
@@ -239,46 +278,18 @@ class _ThinkingBlockState extends State<_ThinkingBlock> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final muted = colors.muted;
     final label = widget.live ? '思考中' : '思考';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(
-          button: true,
-          expanded: _open,
+        _ProcessToggle(
+          open: _open,
+          icon: FLucideIcons.brain,
           label: label,
-          child: InkWell(
-            onTap: () => setState(() {
-              _pinned = true;
-              _open = !_open;
-            }),
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(FLucideIcons.brain, size: 15, color: muted),
-                  const SizedBox(width: 6),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: muted,
-                      height: 1.3,
-                    ),
-                  ),
-                  Icon(
-                    _open ? FLucideIcons.chevronUp : FLucideIcons.chevronDown,
-                    size: 14,
-                    color: muted,
-                  ),
-                ],
-              ),
-            ),
-          ),
+          onTap: () => setState(() {
+            _pinned = true;
+            _open = !_open;
+          }),
         ),
         AiDownwardReveal(
           open: _open,
@@ -344,20 +355,20 @@ class _CopyAnswerButtonState extends State<_CopyAnswerButton> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final color = _copied ? colors.primary : colors.inactive;
+    final color = _copied ? colors.action : colors.muted;
     return Tooltip(
       message: _copied ? '已复制' : '复制',
       child: InkWell(
         onTap: _copy,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: context.radii.chipAll,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.all(10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
                 _copied ? FLucideIcons.check : FLucideIcons.copy,
-                size: 15,
+                size: 16,
                 color: color,
               ),
               if (_copied) ...[

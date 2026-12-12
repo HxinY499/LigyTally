@@ -36,7 +36,7 @@ class AppearancePresetRow extends StatelessWidget {
     // 「素白」会画成一张深色卡。
     final platform = context.colors.brightness;
     return SizedBox(
-      height: 104,
+      height: 100 + MediaQuery.textScalerOf(context).scale(12.5) * 1.2,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         // 卡片本身没有左右外边距，靠这里统一给：ListView 的第一 / 最后一张
@@ -49,6 +49,7 @@ class AppearancePresetRow extends StatelessWidget {
           return _PresetCard(
             width: _cardWidth,
             preset: preset,
+            config: config,
             platform: platform,
             selected: preset == matched,
             onTap: () {
@@ -66,6 +67,7 @@ class _PresetCard extends StatelessWidget {
   const _PresetCard({
     required this.width,
     required this.preset,
+    required this.config,
     required this.platform,
     required this.selected,
     required this.onTap,
@@ -73,6 +75,7 @@ class _PresetCard extends StatelessWidget {
 
   final double width;
   final AppearancePreset preset;
+  final AppearanceConfig config;
   final Brightness platform;
   final bool selected;
   final VoidCallback onTap;
@@ -82,10 +85,7 @@ class _PresetCard extends StatelessWidget {
     final colors = context.colors;
     // 这套预设自己的色板与圆角，与当前生效的主题无关。
     final brightness = preset.brightnessFor(platform);
-    final swatch = AppColors.resolve(
-      brightness,
-      preset.applyTo(AppearanceConfig.initial),
-    );
+    final swatch = AppColors.resolve(brightness, preset.applyTo(config));
     final radius = AppRadius(scale: preset.corner.scale);
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -106,8 +106,8 @@ class _PresetCard extends StatelessWidget {
                   // 选中态用主色粗描边。不做「打勾角标」：卡片只有 96 宽，
                   // 角标会压在样张上，反而看不清这套风格长什么样。
                   border: Border.all(
-                    color: selected ? colors.primary : colors.line,
-                    width: selected ? 2 : 1,
+                    color: selected ? colors.action : colors.line,
+                    width: selected ? 1.8 : 1,
                   ),
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -122,8 +122,8 @@ class _PresetCard extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12.5,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                color: selected ? colors.primary : colors.ink,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? colors.action : colors.muted,
                 height: 1.2,
               ),
             ),
@@ -134,7 +134,7 @@ class _PresetCard extends StatelessWidget {
   }
 }
 
-/// 卡内小样张：一条 Hero 卡 + 两行占位。
+/// 卡内小样张：摘要、收支明细、底栏。
 ///
 /// 只画这三块，是因为它们对应用户在这一排里唯一想比较的三件事：
 /// 底色深浅、主色是什么、圆角有多圆。
@@ -153,36 +153,36 @@ class _Swatch extends StatelessWidget {
   Widget build(BuildContext context) {
     final hero = colors.hero;
     final floating = preset.navBarStyle == NavBarStyle.floating;
-    // 除了首尾两块，中间的占位行全部用 Expanded 分摊剩余高度。
-    //
-    // 这不是偷懒：卡片的可用高度会随「显示密度」变（下面那行标签的字号
-    // 跟着 textScaler 走，字一大卡片就矮一截）。任何写死的行高都会在某一档
-    // 上溢出 3px，而这块小样张不值得为它算一套自适应高度。
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          height: 24,
+        Expanded(
+          flex: 3,
           child: DecoratedBox(
             decoration: BoxDecoration(
               gradient: hero.gradient,
               color: hero.color,
-              // 这块样张只有 24 高、圆角折算后不到 5px，超椭圆在这个尺度上
-              // 肉眼分不出，所以不走 HeroSkin.decoration 那条超椭圆卡面，
-              // 继续用 BoxDecoration + 由 side 转出的 Border。
               border: Border.fromBorderSide(hero.side),
-              // 小样张里的块只有 24 高，直接套 card 档会被圆角吃成药丸，
-              // 按高度折算（与圆角档位示意块同一条换算）。
-              borderRadius: BorderRadius.circular(
-                AppRadius.cardBase * preset.corner.scale * 24 / 88,
+              borderRadius: BorderRadius.circular(radius.card / 4),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _line(18, 2, hero.foregroundSoft),
+                  const SizedBox(height: 4),
+                  _line(34, 5, hero.foreground),
+                ],
               ),
             ),
           ),
         ),
         const SizedBox(height: 5),
-        Expanded(child: _placeholderRow()),
+        Expanded(child: _placeholderRow(colors.expense)),
         const SizedBox(height: 3),
-        Expanded(child: _placeholderRow()),
+        Expanded(child: _placeholderRow(colors.income)),
         const SizedBox(height: 5),
         // 底栏形态：贴底档是一条贴边的横杠，悬浮档是一颗内缩的胶囊。
         // 这是这一排里唯一能顺手表现出来的第四个差别。
@@ -203,37 +203,24 @@ class _Swatch extends StatelessWidget {
     );
   }
 
-  /// 一行账单占位：左边一枚图标底座，右边一条文字条。
-  Widget _placeholderRow() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SizedBox(
-          width: 12,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.primarySoft,
-              borderRadius: BorderRadius.circular(
-                AppRadius.chipBase * preset.corner.scale * 12 / 32,
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 5),
-        Expanded(
-          child: Center(
-            child: SizedBox(
-              height: 5,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colors.fill,
-                  borderRadius: BorderRadius.circular(radius.block / 2),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
+  Widget _line(double width, double height, Color color) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(radius.block / 4),
+    ),
+  );
+
+  Widget _placeholderRow(Color sign) => Row(
+    children: [
+      const SizedBox(width: 2),
+      _line(8, 8, colors.line),
+      const SizedBox(width: 4),
+      _line(22, 3, colors.faint),
+      const Spacer(),
+      _line(14, 3, sign),
+      const SizedBox(width: 2),
+    ],
+  );
 }

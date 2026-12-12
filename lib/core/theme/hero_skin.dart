@@ -188,7 +188,7 @@ class HeroSkin {
 const kHeroSheenLight = RadialGradient(
   center: Alignment(-0.6, -1.0),
   radius: 1.3,
-  colors: [Color(0x2BFFFFFF), Color(0x00FFFFFF)],
+  colors: [Color(0x10FFFFFF), Color(0x00FFFFFF)],
   stops: [0.0, 1.0],
 );
 
@@ -201,7 +201,7 @@ const kHeroSheenLight = RadialGradient(
 const kHeroSheenDark = RadialGradient(
   center: Alignment(-0.6, -1.0),
   radius: 1.3,
-  colors: [Color(0x1AFFFFFF), Color(0x00FFFFFF)],
+  colors: [Color(0x0AFFFFFF), Color(0x00FFFFFF)],
   stops: [0.0, 1.0],
 );
 
@@ -210,9 +210,9 @@ const kHeroSheenDark = RadialGradient(
 /// 灰色压在彩色卡面上会发浊，这是 `SummaryBand` 与 `StatsTokens` 从一开始
 /// 就共用的一条规则，这里把它收成 Hero 卡自己的常量。
 const kOnHeroStrong = Colors.white;
-const kOnHeroSoft = Color(0xCCFFFFFF);
-const kOnHeroFaint = Color(0x94FFFFFF);
-const kOnHeroDivider = Color(0x33FFFFFF);
+const kOnHeroSoft = Color(0xEAFFFFFF);
+const kOnHeroFaint = Color(0xD9FFFFFF);
+const kOnHeroDivider = Color(0x2BFFFFFF);
 
 /// 深彩卡面上的按下 / 水波色：半透明白。
 const kOnHeroHighlight = Color(0x1FFFFFFF);

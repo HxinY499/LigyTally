@@ -34,17 +34,13 @@ void main() {
       );
 
       // 主行的大数字不能带 ellipsis —— 那会把刚按下的尾部数字吃掉。
-      final texts = tester.widgetList<Text>(find.byType(Text));
-      for (final text in texts) {
-        if (text.style?.fontWeight == FontWeight.w800) {
-          expect(
-            text.overflow,
-            isNot(TextOverflow.ellipsis),
-            reason: '主数字行不应省略号截尾',
-          );
-          expect(text.softWrap, false);
-        }
-      }
+      final text = tester.widget<Text>(find.text('12,581.46'));
+      expect(
+        text.overflow,
+        isNot(TextOverflow.ellipsis),
+        reason: '主数字行不应省略号截尾',
+      );
+      expect(text.softWrap, false);
 
       // 反向滚动容器负责把左边裁掉。
       final scroll = tester.widget<SingleChildScrollView>(
@@ -65,6 +61,10 @@ void main() {
         const AmountCardForTest(expression: '12.5', amountValue: 12.5, kind: 0),
       );
       expect(tester.takeException(), isNull);
+      final gap =
+          tester.getTopLeft(find.text('12.5')).dx -
+          tester.getTopRight(find.text('¥')).dx;
+      expect(gap, inInclusiveRange(0, 8), reason: '短金额紧跟货币符号');
     });
   });
 

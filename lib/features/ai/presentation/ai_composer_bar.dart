@@ -12,8 +12,7 @@ import 'ai_platform_logo.dart';
 
 /// 底部输入条。
 ///
-/// 没焦点时保持一行：附件、输入、发送。获得焦点、已经有图、或者草稿写长了，
-/// 上半截变成纯输入区，两个按钮下移，附件右边才出现模型。
+/// 新会话直接展示工具栏。进入对话后收成一行，聚焦、带附件或长草稿时展开。
 class AiComposerBar extends StatefulWidget {
   const AiComposerBar({
     super.key,
@@ -66,6 +65,9 @@ class _AiComposerBarState extends State<AiComposerBar> {
 
   bool get _expanded {
     if (_focus.hasFocus || _attachments.isNotEmpty) return true;
+    if (widget.controller.messages.isEmpty && widget.onPickModel != null) {
+      return true;
+    }
     final text = _text.text;
     return text.contains('\n') || text.trim().length > 48;
   }
@@ -103,7 +105,7 @@ class _AiComposerBarState extends State<AiComposerBar> {
         final canSend =
             !busy && (_text.text.trim().isNotEmpty || _attachments.isNotEmpty);
         return Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+          padding: const EdgeInsets.fromLTRB(14, 6, 14, 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -117,78 +119,98 @@ class _AiComposerBarState extends State<AiComposerBar> {
                         setState(() => _attachments.remove(file)),
                   ),
                 ),
-              AnimatedSize(
-                duration: context.motion(const Duration(milliseconds: 180)),
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.bottomCenter,
-                child: AnimatedContainer(
+              Flexible(
+                child: AnimatedSize(
                   duration: context.motion(const Duration(milliseconds: 180)),
                   curve: Curves.easeOutCubic,
-                  decoration: BoxDecoration(
-                    color: colors.surface,
-                    borderRadius: BorderRadius.circular(expanded ? 22 : 26),
-                    border: Border.all(
-                      color: expanded && _focus.hasFocus
-                          ? colors.primary.withValues(alpha: 0.45)
-                          : colors.lineSoft,
+                  alignment: Alignment.bottomCenter,
+                  child: AnimatedContainer(
+                    duration: context.motion(const Duration(milliseconds: 180)),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: context.radii.sheetAll,
+                      boxShadow: colors.shadowCard,
+                      border: Border.all(
+                        color: _focus.hasFocus
+                            ? Color.lerp(colors.line, colors.primary, 0.58)!
+                            : colors.lineSoft,
+                      ),
                     ),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
-                  child: expanded
-                      ? Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                              child: _field(expanded: true),
-                            ),
-                            Row(
-                              children: [
-                                _attachButton(),
-                                if (widget.model != null &&
-                                    widget.onPickModel != null)
-                                  _ModelChip(
-                                    model: widget.model!,
-                                    onTap: widget.onPickModel!,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 6,
+                    ),
+                    child: expanded
+                        ? Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Flexible(
+                                child: Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    10,
+                                    4,
+                                    10,
+                                    4,
                                   ),
-                                if (widget.reasoningLabel != null &&
-                                    widget.onPickReasoning != null)
-                                  _ReasoningChip(
-                                    label: widget.reasoningLabel!,
-                                    onTap: widget.onPickReasoning!,
-                                  ),
-                                const Spacer(),
-                                _SendButton(
-                                  busy: busy,
-                                  enabled: busy || canSend,
-                                  onSend: _send,
-                                  onStop: _stop,
+                                  child: _field(expanded: true),
                                 ),
-                              ],
-                            ),
-                          ],
-                        )
-                      : Row(
-                          crossAxisAlignment: CrossAxisAlignment.center,
-                          children: [
-                            _attachButton(),
-                            Expanded(
-                              child: Padding(
-                                padding: const EdgeInsetsDirectional.only(
-                                  start: 2,
-                                ),
-                                child: _field(expanded: false),
                               ),
-                            ),
-                            _SendButton(
-                              busy: busy,
-                              enabled: busy || canSend,
-                              onSend: _send,
-                              onStop: _stop,
-                            ),
-                          ],
-                        ),
+                              Row(
+                                children: [
+                                  _attachButton(),
+                                  Expanded(
+                                    child: Row(
+                                      children: [
+                                        if (widget.model != null &&
+                                            widget.onPickModel != null)
+                                          Flexible(
+                                            child: _ModelChip(
+                                              model: widget.model!,
+                                              onTap: widget.onPickModel!,
+                                            ),
+                                          ),
+                                        if (widget.reasoningLabel != null &&
+                                            widget.onPickReasoning != null)
+                                          _ReasoningChip(
+                                            label: widget.reasoningLabel!,
+                                            onTap: widget.onPickReasoning!,
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  _SendButton(
+                                    busy: busy,
+                                    enabled: busy || canSend,
+                                    onSend: _send,
+                                    onStop: _stop,
+                                  ),
+                                ],
+                              ),
+                            ],
+                          )
+                        : Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              _attachButton(),
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsetsDirectional.only(
+                                    start: 6,
+                                  ),
+                                  child: _field(expanded: false),
+                                ),
+                              ),
+                              _SendButton(
+                                busy: busy,
+                                enabled: busy || canSend,
+                                onSend: _send,
+                                onStop: _stop,
+                              ),
+                            ],
+                          ),
+                  ),
                 ),
               ),
             ],
@@ -204,7 +226,7 @@ class _AiComposerBarState extends State<AiComposerBar> {
       key: _fieldKey,
       controller: _text,
       focusNode: _focus,
-      minLines: expanded ? 2 : 1,
+      minLines: 1,
       maxLines: expanded ? 8 : 1,
       textInputAction: expanded
           ? TextInputAction.newline
@@ -214,14 +236,13 @@ class _AiComposerBarState extends State<AiComposerBar> {
       style: TextStyle(fontSize: 16, height: 1.45, color: colors.ink),
       decoration: InputDecoration(
         hintText: widget.hintText,
-        hintStyle: TextStyle(
-          fontSize: 16,
-          height: 1.45,
-          color: colors.ink.withValues(alpha: 0.38),
-        ),
+        hintStyle: TextStyle(fontSize: 16, height: 1.45, color: colors.muted),
+        filled: false,
         border: InputBorder.none,
+        enabledBorder: InputBorder.none,
+        focusedBorder: InputBorder.none,
         isDense: true,
-        contentPadding: const EdgeInsets.symmetric(vertical: 10),
+        contentPadding: EdgeInsets.symmetric(vertical: expanded ? 6 : 10),
       ),
     );
   }
@@ -235,7 +256,7 @@ class _AiComposerBarState extends State<AiComposerBar> {
       visualDensity: VisualDensity.compact,
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints.tightFor(width: 40, height: 40),
-      icon: Icon(Icons.add, size: 24, color: colors.muted),
+      icon: Icon(FLucideIcons.imagePlus, size: 20, color: colors.ink),
     );
   }
 }
@@ -251,34 +272,38 @@ class _ModelChip extends StatelessWidget {
     final colors = context.colors;
     return Tooltip(
       message: '切换模型',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              AiPlatformLogo(
-                aiModelById(model)?.platform ?? AiPlatform.deepseek,
-                size: 16,
-              ),
-              const SizedBox(width: 6),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 132),
-                child: Text(
-                  model,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: colors.muted,
+      child: Material(
+        color: colors.fill,
+        borderRadius: context.radii.blockAll,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                AiPlatformLogo(
+                  aiModelById(model)?.platform ?? AiPlatform.deepseek,
+                  size: 16,
+                ),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    model,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                      color: colors.ink,
+                    ),
                   ),
                 ),
-              ),
-              Icon(FLucideIcons.chevronDown, size: 14, color: colors.muted),
-            ],
+                const SizedBox(width: 3),
+                Icon(FLucideIcons.chevronDown, size: 13, color: colors.muted),
+              ],
+            ),
           ),
         ),
       ),
@@ -295,28 +320,28 @@ class _ReasoningChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final muted = label == '关' ? colors.inactive : colors.muted;
+    final tone = label == '关' ? colors.muted : colors.action;
     return Tooltip(
       message: '思考强度',
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: context.radii.chipAll,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(FLucideIcons.brain, size: 14, color: muted),
-              const SizedBox(width: 3),
+              Icon(FLucideIcons.brain, size: 16, color: tone),
+              const SizedBox(width: 5),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: muted,
+                  fontWeight: FontWeight.w500,
+                  color: tone,
                 ),
               ),
-              Icon(FLucideIcons.chevronDown, size: 14, color: muted),
+              Icon(FLucideIcons.chevronDown, size: 13, color: tone),
             ],
           ),
         ),
@@ -341,13 +366,11 @@ class _SendButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final iconColor = colors.isDark ? colors.canvasBase : Colors.white;
+    final iconColor = enabled ? colors.onAction : colors.inactive;
     return Tooltip(
       message: busy ? '停止' : '发送',
       child: Material(
-        color: enabled
-            ? colors.primary
-            : colors.primary.withValues(alpha: 0.35),
+        color: enabled ? colors.action : colors.fill,
         shape: const CircleBorder(),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -358,9 +381,9 @@ class _SendButton extends StatelessWidget {
               ? onStop
               : onSend,
           child: SizedBox.square(
-            dimension: 38,
+            dimension: 40,
             child: Icon(
-              busy ? Icons.stop_rounded : Icons.arrow_upward_rounded,
+              busy ? Icons.stop_rounded : FLucideIcons.arrowUp,
               size: 20,
               color: iconColor,
             ),
@@ -386,23 +409,25 @@ class _AttachmentStrip extends StatelessWidget {
         children: [
           for (final file in files)
             Padding(
-              padding: const EdgeInsetsDirectional.only(end: 8),
+              padding: const EdgeInsetsDirectional.only(end: 10),
               child: Stack(
                 clipBehavior: Clip.none,
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: SizedBox(
-                      width: 52,
-                      height: 52,
-                      child: file.bytes != null
-                          ? Image.memory(file.bytes!, fit: BoxFit.cover)
-                          : ColoredBox(color: colors.primarySoft),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6, right: 6),
+                    child: ClipRRect(
+                      borderRadius: context.radii.blockAll,
+                      child: SizedBox.square(
+                        dimension: 52,
+                        child: file.bytes != null
+                            ? Image.memory(file.bytes!, fit: BoxFit.cover)
+                            : ColoredBox(color: colors.primarySoft),
+                      ),
                     ),
                   ),
                   Positioned(
-                    top: -6,
-                    right: -6,
+                    top: 0,
+                    right: 0,
                     child: Material(
                       color: colors.ink,
                       shape: const CircleBorder(),
@@ -410,12 +435,12 @@ class _AttachmentStrip extends StatelessWidget {
                       child: InkWell(
                         onTap: () => onRemove(file),
                         customBorder: const CircleBorder(),
-                        child: const SizedBox.square(
-                          dimension: 18,
+                        child: SizedBox.square(
+                          dimension: 22,
                           child: Icon(
                             Icons.close,
-                            size: 12,
-                            color: Colors.white,
+                            size: 14,
+                            color: colors.surface,
                           ),
                         ),
                       ),

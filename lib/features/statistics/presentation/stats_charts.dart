@@ -4,6 +4,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/utils/ledger_date.dart';
 import 'stats_design.dart';
 
@@ -54,16 +55,13 @@ class TrendLineChart extends StatelessWidget {
     final stats = StatsTokens.of(context);
     final lineColor = kind == 0 ? stats.expense : stats.income;
     final lineGradient = LinearGradient(
-      colors: [
-        Color.lerp(lineColor, Colors.white, 0.28)!,
-        lineColor,
-      ],
+      colors: [Color.lerp(lineColor, Colors.white, 0.28)!, lineColor],
     );
     final areaGradient = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: [
-        lineColor.withValues(alpha: 0.22),
+        lineColor.withValues(alpha: 0.14),
         lineColor.withValues(alpha: 0),
       ],
     );
@@ -88,7 +86,7 @@ class TrendLineChart extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         // 按可用宽度算能放几个标签：每个标签预留 44px。
-        final slots = math.max(2, (constraints.maxWidth / 44).floor());
+        final slots = math.max(2, ((constraints.maxWidth - 38) / 44).floor());
         final labelEvery = math.max(1, (points.length / slots).ceil());
 
         return LineChart(
@@ -102,8 +100,8 @@ class TrendLineChart extends StatelessWidget {
               horizontalInterval: step,
               getDrawingHorizontalLine: (_) => FlLine(
                 color: stats.gridLine,
-                strokeWidth: 1,
-                dashArray: const [4, 4],
+                strokeWidth: 0.75,
+                dashArray: const [3, 4],
               ),
             ),
             borderData: FlBorderData(show: false),
@@ -165,17 +163,17 @@ class TrendLineChart extends StatelessWidget {
                   TouchedSpotIndicatorData(
                     FlLine(
                       color: lineColor,
-                      strokeWidth: 1.5,
+                      strokeWidth: 1,
                       dashArray: const [3, 3],
                     ),
                     FlDotData(
                       getDotPainter: (spot, percent, bar, index) =>
                           FlDotCirclePainter(
-                            radius: 5,
+                            radius: 4,
                             // 圆点填的是卡面色而不是纯白：它要看起来像从卡片上
                             // 「挖」出来的空心点，深色卡上填白会比数据本身更抢眼。
                             color: stats.surface,
-                            strokeWidth: 3,
+                            strokeWidth: 2,
                             strokeColor: lineColor,
                           ),
                     ),
@@ -225,7 +223,7 @@ class TrendLineChart extends StatelessWidget {
                 curveSmoothness: 0.28,
                 preventCurveOverShooting: true,
                 gradient: lineGradient,
-                barWidth: 2.5,
+                barWidth: 2,
                 isStrokeCapRound: true,
                 isStrokeJoinRound: true,
                 // 数据点少时显式画点：只有3-5 个点的折线不画点会显得很空，
@@ -234,20 +232,17 @@ class TrendLineChart extends StatelessWidget {
                   show: points.length <= 14,
                   getDotPainter: (spot, percent, bar, index) =>
                       FlDotCirclePainter(
-                        radius: 3,
+                        radius: 2.5,
                         color: stats.surface,
-                        strokeWidth: 2,
+                        strokeWidth: 1.5,
                         strokeColor: lineColor,
                       ),
                 ),
-                belowBarData: BarAreaData(
-                  show: true,
-                  gradient: areaGradient,
-                ),
+                belowBarData: BarAreaData(show: true, gradient: areaGradient),
               ),
             ],
           ),
-          duration: StatsTokens.durChart,
+          duration: context.motion(StatsTokens.durChart),
           curve: StatsTokens.curveEnter,
         );
       },
@@ -354,13 +349,13 @@ class CategoryTrendAreaChart extends StatelessWidget {
           getTouchedSpotIndicator: (barData, indexes) => [
             for (final _ in indexes)
               TouchedSpotIndicatorData(
-                FlLine(color: color, strokeWidth: 1.5, dashArray: const [3, 3]),
+                FlLine(color: color, strokeWidth: 1, dashArray: const [3, 3]),
                 FlDotData(
                   getDotPainter: (spot, percent, bar, index) =>
                       FlDotCirclePainter(
                         radius: 4.5,
                         color: stats.surface,
-                        strokeWidth: 3,
+                        strokeWidth: 2,
                         strokeColor: color,
                       ),
                 ),
@@ -406,7 +401,7 @@ class CategoryTrendAreaChart extends StatelessWidget {
             curveSmoothness: 0.28,
             preventCurveOverShooting: true,
             color: color,
-            barWidth: 2,
+            barWidth: 1.75,
             isStrokeCapRound: true,
             isStrokeJoinRound: true,
             // 六个点全画：点少时不画点，「哪个月是 0」会被曲线糊过去。
@@ -415,7 +410,7 @@ class CategoryTrendAreaChart extends StatelessWidget {
               getDotPainter: (spot, percent, bar, index) => FlDotCirclePainter(
                 radius: index == lastIndex ? 3.5 : 2.5,
                 color: index == lastIndex ? color : stats.surface,
-                strokeWidth: 2,
+                strokeWidth: 1.5,
                 strokeColor: color,
               ),
             ),
@@ -425,7 +420,7 @@ class CategoryTrendAreaChart extends StatelessWidget {
                 begin: Alignment.topCenter,
                 end: Alignment.bottomCenter,
                 colors: [
-                  color.withValues(alpha: 0.28),
+                  color.withValues(alpha: 0.16),
                   color.withValues(alpha: 0),
                 ],
               ),
@@ -433,7 +428,7 @@ class CategoryTrendAreaChart extends StatelessWidget {
           ),
         ],
       ),
-      duration: StatsTokens.durChart,
+      duration: context.motion(StatsTokens.durChart),
       curve: StatsTokens.curveEnter,
     );
   }
@@ -528,8 +523,8 @@ class PeriodBarChart extends StatelessWidget {
                 horizontalInterval: axisInterval,
                 getDrawingHorizontalLine: (_) => FlLine(
                   color: stats.gridLine,
-                  strokeWidth: 1,
-                  dashArray: const [4, 4],
+                  strokeWidth: 0.75,
+                  dashArray: const [3, 4],
                 ),
               ),
               borderData: FlBorderData(show: false),
@@ -639,7 +634,7 @@ class PeriodBarChart extends StatelessWidget {
                     barRods: [
                       BarChartRodData(
                         toY: _valueOf(bars[i]) / 100,
-                        width: 18,
+                        width: 16,
                         gradient: i == lastIndex
                             ? stats.barActiveGradient
                             : null,
@@ -655,7 +650,7 @@ class PeriodBarChart extends StatelessWidget {
                           show: true,
                           fromY: minY,
                           toY: maxY,
-                          color: stats.barTrack,
+                          color: stats.barTrack.withValues(alpha: 0.5),
                         ),
                         label: BarChartRodLabel(
                           show: _valueOf(bars[i]) != 0,
@@ -671,7 +666,7 @@ class PeriodBarChart extends StatelessWidget {
                   ),
               ],
             ),
-            duration: StatsTokens.durChart,
+            duration: context.motion(StatsTokens.durChart),
             curve: StatsTokens.curveEnter,
           ),
         ),
@@ -738,9 +733,8 @@ class CategoryDonut extends StatelessWidget {
         children: [
           PieChart(
             PieChartData(
-              // 3px 间隙 + 白描边：两层「留白」叠加，色块边界最清晰。
-              sectionsSpace: 3,
-              centerSpaceRadius: 52,
+              sectionsSpace: 2,
+              centerSpaceRadius: 56,
               startDegreeOffset: -90,
               pieTouchData: PieTouchData(
                 touchCallback: (event, response) {
@@ -762,13 +756,13 @@ class CategoryDonut extends StatelessWidget {
                     color: hasSelection && i != selectedIndex
                         ? slices[i].color.withValues(alpha: 0.32)
                         : slices[i].color,
-                    radius: i == selectedIndex ? 26 : 20,
+                    radius: i == selectedIndex ? 21 : 16,
                     showTitle: false,
-                    borderSide: BorderSide(color: stats.surface, width: 1.5),
+                    borderSide: BorderSide(color: stats.surface, width: 0.75),
                   ),
               ],
             ),
-            duration: StatsTokens.durTap,
+            duration: context.motion(StatsTokens.durTap),
             curve: StatsTokens.curveEnter,
           ),
           // 中心信息：点击也能取消选中，命中区域比扇区更好按。
@@ -776,7 +770,7 @@ class CategoryDonut extends StatelessWidget {
             onTap: hasSelection ? () => onSelect(-1) : null,
             behavior: HitTestBehavior.opaque,
             child: SizedBox(
-              width: 92,
+              width: 98,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -787,9 +781,7 @@ class CategoryDonut extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: stats.captionSection.copyWith(
                       fontWeight: FontWeight.w500,
-                      color: selected == null
-                          ? stats.textFaint
-                          : selected.color,
+                      color: selected?.color ?? stats.textMuted,
                     ),
                   ),
                   const SizedBox(height: 3),

@@ -58,19 +58,19 @@ class _AiMessageShareButtonState extends State<AiMessageShareButton> {
       message: '分享',
       child: InkWell(
         onTap: _busy ? null : () => unawaited(_share()),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: context.radii.chipAll,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+          padding: const EdgeInsets.all(10),
           child: _busy
               ? SizedBox(
-                  width: 15,
-                  height: 15,
+                  width: 16,
+                  height: 16,
                   child: CircularProgressIndicator(
                     strokeWidth: 1.6,
                     color: colors.inactive,
                   ),
                 )
-              : Icon(FLucideIcons.share, size: 15, color: colors.inactive),
+              : Icon(FLucideIcons.share, size: 16, color: colors.muted),
         ),
       ),
     );

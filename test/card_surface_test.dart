@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ligy_tally/core/appearance/appearance_config.dart';
+import 'package:ligy_tally/core/theme/app_accent.dart';
 import 'package:ligy_tally/core/theme/app_radius.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/core/theme/hero_skin.dart';
@@ -43,6 +44,45 @@ void main() {
   });
 
   group('Hero 卡卡面', () {
+    test('主题切换后，摘要标签和记账按钮保持可读', () {
+      double contrast(Color text, Color background) {
+        final fg = Color.alphaBlend(text, background).computeLuminance();
+        final bg = background.computeLuminance();
+        return fg > bg ? (fg + 0.05) / (bg + 0.05) : (bg + 0.05) / (fg + 0.05);
+      }
+
+      final accents = [
+        for (final preset in AppAccent.values) AccentChoice.preset(preset),
+        for (var hue = 0.0; hue < 360; hue += 30)
+          for (final saturation in [kAccentMinSaturation, 1.0])
+            AccentChoice.custom(hue: hue, saturation: saturation),
+      ];
+      for (final brightness in Brightness.values) {
+        for (final accent in accents) {
+          final colors = AppColors.resolve(
+            brightness,
+            AppearanceConfig(accent: accent),
+          );
+          final hero = colors.hero;
+          final brightest = Color.alphaBlend(
+            hero.sheenGradient!.colors.first,
+            hero.gradient!.colors.first,
+          );
+          final reason = '$brightness / ${accent.encode()}';
+          expect(
+            contrast(hero.foregroundSoft, brightest),
+            greaterThanOrEqualTo(4.5),
+            reason: reason,
+          );
+          expect(
+            contrast(colors.onAction, colors.action),
+            greaterThanOrEqualTo(4.5),
+            reason: reason,
+          );
+        }
+      }
+    });
+
     test('三档卡面都只用 gradient，不用 color', () {
       // ShapeDecoration 断言 color 与 gradient 不能同时非空，而它的 lerp 是
       // 各自独立插值的。渐变档 →纯色档 的中间帧会两者都非空，直接抛异常。

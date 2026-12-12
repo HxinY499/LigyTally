@@ -135,7 +135,7 @@ class StatsDonutSkeleton extends StatelessWidget {
   }
 }
 
-/// 空数据占位：淡色图标底座 + 标题 + 说明。
+/// 空数据占位：线性图标 + 标题 + 说明。
 ///
 /// 和异常态用同一套骨架（[_StatsPlaceholder]），只换图标与配色，
 /// 保证两种状态在视觉上是「同一家族」，不会让人以为是两套设计。
@@ -160,7 +160,6 @@ class StatsEmpty extends StatelessWidget {
       height: height,
       icon: icon,
       iconColor: stats.textFaint,
-      iconBackground: stats.fillMuted,
       title: title,
       body: body,
     );
@@ -191,7 +190,6 @@ class StatsError extends StatelessWidget {
       icon: FLucideIcons.triangleAlert,
       // 错误态走 danger：支出色可以被用户翻成绿的，绿色的报错图标很怪。
       iconColor: colors.danger,
-      iconBackground: colors.dangerSoft,
       title: title,
       body: body,
       action: onRetry == null
@@ -224,7 +222,6 @@ class _StatsPlaceholder extends StatelessWidget {
     required this.height,
     required this.icon,
     required this.iconColor,
-    required this.iconBackground,
     required this.title,
     this.body,
     this.action,
@@ -233,7 +230,6 @@ class _StatsPlaceholder extends StatelessWidget {
   final double height;
   final IconData icon;
   final Color iconColor;
-  final Color iconBackground;
   final String title;
   final String? body;
   final Widget? action;
@@ -247,21 +243,13 @@ class _StatsPlaceholder extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: iconBackground,
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, size: 21, color: iconColor),
-          ),
+          Icon(icon, size: 26, color: iconColor),
           const SizedBox(height: 12),
-          Text(title, style: stats.emptyTitle),
+          Text(title, textAlign: TextAlign.center, style: stats.emptyTitle),
           if (body != null) ...[
             const SizedBox(height: 5),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
                 body!,
                 textAlign: TextAlign.center,

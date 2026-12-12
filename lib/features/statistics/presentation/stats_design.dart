@@ -108,7 +108,7 @@ class StatsTokens {
   Color get onHeroTertiary => hero.foregroundFaint;
   Color get onHeroDivider => hero.divider;
 
-  /// Hero 卡内那些「半透明白小块」的底色：环比徽章底、左右箭头底、骨架条。
+  /// Hero 卡内环比徽章的底色与按压反馈。
   ///
   /// 描边档下卡面变白，半透明白等于消失，所以这里也要跟着换成中性填充。
   Color get onHeroFill =>
@@ -138,7 +138,7 @@ class StatsTokens {
 
   /// 文字三级灰阶。统计页只用这三档，不再引入第四种灰。
   Color get textStrong => _colors.ink;
-  Color get textMuted => _chart.textMuted;
+  Color get textMuted => _colors.muted;
   Color get textFaint => _chart.textFaint;
 
   /// 图表网格线/ 分割线：比 [AppColors.line] 更淡，
@@ -237,11 +237,10 @@ class StatsTokens {
 
   /// 页面内区块标题（卡片标题）。
   TextStyle get titleSection => TextStyle(
-    fontSize: 15,
+    fontSize: 16,
     height: 1.3,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     color: textStrong,
-    letterSpacing: 0.1,
   );
 
   /// 卡片标题下的补充说明。
@@ -249,7 +248,7 @@ class StatsTokens {
     fontSize: 12,
     height: 1.35,
     fontWeight: FontWeight.w400,
-    color: textFaint,
+    color: textMuted,
   );
 
   /// Hero 卡主数字。
@@ -260,7 +259,7 @@ class StatsTokens {
   TextStyle get heroAmount => AppText.money(
     AppText.moneyXl,
     color: onHeroPrimary,
-    weight: FontWeight.w800,
+    weight: FontWeight.w700,
     height: 1.08,
   );
 
@@ -271,7 +270,7 @@ class StatsTokens {
   TextStyle get heroMini => AppText.money(
     16,
     color: onHeroPrimary,
-    weight: FontWeight.w700,
+    weight: FontWeight.w600,
     height: 1.2,
   );
 
@@ -288,7 +287,7 @@ class StatsTokens {
   TextStyle get donutCenterAmount => AppText.money(
     17,
     color: textStrong,
-    weight: FontWeight.w800,
+    weight: FontWeight.w600,
     height: 1.15,
   );
 
@@ -297,14 +296,14 @@ class StatsTokens {
     fontSize: 10,
     height: 1.2,
     fontWeight: FontWeight.w500,
-    color: textFaint,
+    color: textMuted,
   );
 
   /// 坐标轴当期刻度（高亮）。
   TextStyle get axisLabelActive => TextStyle(
     fontSize: 10,
     height: 1.2,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     color: primary,
   );
 
@@ -312,7 +311,7 @@ class StatsTokens {
   TextStyle get tooltipText => TextStyle(
     fontSize: 12,
     height: 1.3,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     color: onTooltip,
   );
 
@@ -325,14 +324,19 @@ class StatsTokens {
   );
 
   /// 排行行：金额。
-  TextStyle get rowAmount => AppText.money(14, color: textStrong, height: 1.3);
+  TextStyle get rowAmount => AppText.money(
+    AppText.moneySm,
+    color: textStrong,
+    weight: FontWeight.w600,
+    height: 1.2,
+  );
 
   /// 排行行：占比 / 笔数等元信息。
   TextStyle get rowMeta => TextStyle(
     fontSize: 11,
     height: 1.3,
     fontWeight: FontWeight.w400,
-    color: textFaint,
+    color: textMuted,
   );
 
   /// 图例文字。
@@ -347,7 +351,7 @@ class StatsTokens {
   TextStyle get legendValue => TextStyle(
     fontSize: 12,
     height: 1.3,
-    fontWeight: FontWeight.w700,
+    fontWeight: FontWeight.w600,
     color: textStrong,
   );
 
@@ -356,14 +360,14 @@ class StatsTokens {
     fontSize: 14,
     height: 1.35,
     fontWeight: FontWeight.w600,
-    color: textMuted,
+    color: textStrong,
   );
 
   TextStyle get emptyBody => TextStyle(
     fontSize: 12,
     height: 1.45,
     fontWeight: FontWeight.w400,
-    color: textFaint,
+    color: textMuted,
   );
 
   // ---------------------------------------------------------------- 动效
@@ -383,7 +387,6 @@ class StatsTokens {
 @immutable
 class _StatsChartColors {
   const _StatsChartColors({
-    required this.textMuted,
     required this.textFaint,
     required this.gridLine,
     required this.divider,
@@ -400,7 +403,6 @@ class _StatsChartColors {
     required this.barTrack,
   });
 
-  final Color textMuted;
   final Color textFaint;
   final Color gridLine;
   final Color divider;
@@ -418,7 +420,6 @@ class _StatsChartColors {
 }
 
 const _chartLight = _StatsChartColors(
-  textMuted: Color(0xFF6B7684),
   textFaint: Color(0xFF98A2B3),
   gridLine: Color(0xFFEEF1F5),
   divider: Color(0xFFF0F2F5),
@@ -457,7 +458,6 @@ const _chartLight = _StatsChartColors(
 ///   否则密集横线在深底上比数据本身更抢眼。
 /// - 分类调色板整体提亮降饱和：浅色那套压在深底上像发光的霓虹。
 const _chartDark = _StatsChartColors(
-  textMuted: Color(0xFF9BA7B2),
   textFaint: Color(0xFF6F7B85),
   gridLine: Color(0xFF272F2D),
   divider: Color(0xFF232B29),

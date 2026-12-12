@@ -5,6 +5,7 @@ import 'package:forui/forui.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/appearance/appearance.dart';
 import '../../../core/location/place_fix.dart';
+import '../../../core/theme/app_density.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
@@ -189,7 +190,7 @@ class _CategoryTransactionsSheetState
                     kind: widget.kind,
                     color: widget.color,
                   ),
-                  Divider(height: 1, thickness: 1, color: stats.divider),
+                  Divider(height: 1, thickness: 0, color: stats.divider),
                   Flexible(
                     child: _Body(
                       items: items,
@@ -237,7 +238,7 @@ class _Grabber extends StatelessWidget {
 /// 写法（同概览 Hero 卡），列表行不可能长成这样。居中标题也和项目其他
 /// 底部面板（分类编辑、图标选择）的壳一致。
 ///
-/// 色点沿用图例那颗 8×8 方点，而不是明细行的圆形图标底座：既指回环形图
+/// 色点沿用图例那颗 8×8 圆点，而不是明细行的圆形图标底座：既指回环形图
 /// 里对应的那一片，又不会和下面的图标列撞形状。
 class _Header extends StatelessWidget {
   const _Header({
@@ -276,10 +277,7 @@ class _Header extends StatelessWidget {
               Container(
                 width: 8,
                 height: 8,
-                decoration: BoxDecoration(
-                  color: color,
-                  borderRadius: BorderRadius.circular(2),
-                ),
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
               ),
               const SizedBox(width: 7),
               Flexible(
@@ -287,12 +285,7 @@ class _Header extends StatelessWidget {
                   name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    height: 1.3,
-                    fontWeight: FontWeight.w700,
-                    color: stats.textStrong,
-                  ),
+                  style: stats.titleSection,
                 ),
               ),
             ],
@@ -313,7 +306,7 @@ class _Header extends StatelessWidget {
               style: AppText.money(
                 AppText.moneyLg,
                 color: kind == 0 ? colors.expense : colors.income,
-                weight: FontWeight.w800,
+                weight: FontWeight.w700,
               ),
             ),
           ),
@@ -450,8 +443,8 @@ class _Body extends StatelessWidget {
       itemCount: items.length,
       separatorBuilder: (_, _) => Divider(
         height: 1,
-        thickness: 1,
-        indent: 18,
+        thickness: 0,
+        indent: 18 + CategoryIconBadge.small + 12,
         endIndent: 18,
         color: stats.divider,
       ),
@@ -486,7 +479,6 @@ class _TransactionRow extends StatelessWidget {
     final colors = context.colors;
     final isExpense = item.transaction.kind == 0;
     final color = isExpense ? colors.expense : colors.income;
-    final soft = isExpense ? colors.expenseSoft : colors.incomeSoft;
     final day = dateFromKey(item.transaction.accountingDate);
     final occurredAt = DateTime.fromMillisecondsSinceEpoch(
       item.transaction.occurredAt,
@@ -502,13 +494,15 @@ class _TransactionRow extends StatelessWidget {
       splashColor: colors.ripple,
       hoverColor: colors.ripple,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 11),
+        padding: EdgeInsets.symmetric(
+          horizontal: 18,
+          vertical: context.density.space(11),
+        ),
         child: Row(
           children: [
-            CategoryIconBadge(
+            CategoryIconBadge.ledger(
               iconKey: item.category.iconKey,
-              color: color,
-              background: soft,
+              colors: colors,
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -533,9 +527,17 @@ class _TransactionRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              formatMoney(item.transaction.amountCents, grouped: grouped),
-              style: AppText.money(AppText.moneySm, color: color, height: 1.2),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  formatMoney(item.transaction.amountCents, grouped: grouped),
+                  style: stats.rowAmount.copyWith(color: color),
+                ),
+              ),
             ),
           ],
         ),

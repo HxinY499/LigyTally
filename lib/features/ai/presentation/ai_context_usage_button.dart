@@ -29,16 +29,30 @@ class AiContextUsageButton extends StatelessWidget {
         message: '上下文',
         child: InkWell(
           onTap: () => _open(context),
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: context.radii.chipAll,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 6, 16, 2),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                height: 1.2,
-                color: colors.muted,
+            padding: const EdgeInsets.fromLTRB(12, 7, 20, 5),
+            child: DefaultTextStyle.merge(
+              style: TextStyle(fontSize: 12, height: 1.2, color: colors.muted),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (limit != null && limit > 0) ...[
+                    SizedBox.square(
+                      dimension: 12,
+                      child: CircularProgressIndicator(
+                        value: (used / limit).clamp(0.0, 1.0),
+                        strokeWidth: 2,
+                        color: colors.action,
+                        backgroundColor: colors.line,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  const Text('上下文'),
+                  const SizedBox(width: 4),
+                  Text(label),
+                ],
               ),
             ),
           ),

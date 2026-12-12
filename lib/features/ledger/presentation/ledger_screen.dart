@@ -257,7 +257,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             slivers: [
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 14),
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
                   child: StreamBuilder<LedgerSummary>(
                     stream: database.watchSummary(range),
                     builder: (context, snapshot) {
@@ -334,7 +334,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                                 : FLucideIcons.searchX,
                             title: keyword.isEmpty ? '这个月还没有记录' : '没有匹配的账单',
                             detail: keyword.isEmpty
-                                ? '点击右下角加号记下第一笔'
+                                ? '点下方「记一笔」开始记录'
                                 : '换一个关键词再试',
                           ),
                         );
@@ -350,13 +350,13 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                       }
                       final entries = groups.entries.toList();
                       return SliverPadding(
-                        // 84 是避开居中悬浮的「记一笔」FAB（56 直径 + 16 浮起
+                        // 84 是避开居中悬浮的「记一笔」FAB（52 高 + 16 浮起
                         // 边距 + 余量）。再加上 MediaQuery 的底部留白：贴底档下
                         // 它是 0（那块留白由底栏自己吃掉），悬浮档下它是
                         // 「胶囊盖住的高度 + 系统安全区」，见 `home_shell.dart`。
                         padding: EdgeInsets.fromLTRB(
                           16,
-                          12,
+                          10,
                           16,
                           84 + MediaQuery.paddingOf(context).bottom,
                         ),
@@ -365,7 +365,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                           itemBuilder: (context, index) {
                             final group = entries[index];
                             return Padding(
-                              padding: const EdgeInsets.only(bottom: 14),
+                              padding: const EdgeInsets.only(bottom: 12),
                               child: _DayCard(
                                 day: dateFromKey(group.key),
                                 items: group.value,
@@ -719,7 +719,7 @@ class _DayCard extends ConsumerWidget {
               splashColor: colors.ripple,
               hoverColor: colors.ripple,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
+                padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
                 child: Row(
                   children: [
                     _SelectCheckSlot(selecting: selecting, showIcon: false),
@@ -727,7 +727,7 @@ class _DayCard extends ConsumerWidget {
                       formatDay(day),
                       style: TextStyle(
                         fontSize: 14,
-                        fontWeight: FontWeight.w800,
+                        fontWeight: FontWeight.w600,
                         color: colors.ink,
                       ),
                     ),
@@ -736,15 +736,27 @@ class _DayCard extends ConsumerWidget {
                       suffix,
                       style: TextStyle(fontSize: 12, color: colors.muted),
                     ),
-                    const Spacer(),
-                    Text(
-                      '支 ${formatMoney(expense, grouped: grouped)}',
-                      style: TextStyle(fontSize: 12, color: colors.muted),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '收 ${formatMoney(income, grouped: grouped)}',
-                      style: TextStyle(fontSize: 12, color: colors.muted),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 10,
+                        runSpacing: 2,
+                        children: [
+                          for (final total in [('支', expense), ('收', income)])
+                            if (total.$2 != 0)
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${total.$1} ${formatMoney(total.$2, grouped: grouped)}',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.muted,
+                                  ),
+                                ),
+                              ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -754,10 +766,10 @@ class _DayCard extends ConsumerWidget {
               if (index > 0)
                 Divider(
                   height: 1,
-                  thickness: 1,
-                  indent: 18,
+                  thickness: 0.6,
+                  indent: 18 + CategoryIconBadge.large + 12,
                   endIndent: 18,
-                  color: colors.fill,
+                  color: colors.lineSoft,
                 ),
               _LedgerRow(
                 item: items[index],
@@ -804,7 +816,6 @@ class _LedgerRow extends StatelessWidget {
     final colors = context.colors;
     final isExpense = item.transaction.kind == 0;
     final color = isExpense ? colors.expense : colors.income;
-    final soft = isExpense ? colors.expenseSoft : colors.incomeSoft;
     final occurredAt = DateTime.fromMillisecondsSinceEpoch(
       item.transaction.occurredAt,
     );
@@ -830,10 +841,9 @@ class _LedgerRow extends StatelessWidget {
         child: Row(
           children: [
             _SelectCheckSlot(selecting: selecting, selected: selected),
-            CategoryIconBadge(
+            CategoryIconBadge.ledger(
               iconKey: item.category.iconKey,
-              color: color,
-              background: soft,
+              colors: colors,
               diameter: CategoryIconBadge.large,
             ),
             const SizedBox(width: 12),
@@ -848,7 +858,7 @@ class _LedgerRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 15,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: FontWeight.w500,
                       color: colors.ink,
                     ),
                   ),
@@ -865,9 +875,21 @@ class _LedgerRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              '${isExpense ? '-' : '+'}${formatMoney(item.transaction.amountCents, grouped: grouped)}',
-              style: AppText.money(16, color: color, weight: FontWeight.w800),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${isExpense ? '-' : '+'}${formatMoney(item.transaction.amountCents, grouped: grouped)}',
+                  style: AppText.money(
+                    16,
+                    color: color,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

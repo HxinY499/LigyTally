@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/theme/app_motion.dart';
+import '../../../core/theme/app_theme.dart';
 import 'stats_design.dart';
 
 /// 统计页统一卡片壳：白面 + 大圆角 + 双层阴影，无描边。
@@ -76,15 +78,59 @@ class StatsSectionHeader extends StatelessWidget {
                 Text(
                   caption!,
                   style: stats.captionSection,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ],
             ],
           ),
         ),
-        if (trailing != null) ...[const SizedBox(width: 12), trailing!],
+        if (trailing != null) ...[const SizedBox(width: 10), trailing!],
       ],
+    );
+  }
+}
+
+/// 分类排行和变化列表共用首行：名称可省略，金额完整显示。
+class StatsCategoryLine extends StatelessWidget {
+  const StatsCategoryLine({
+    super.key,
+    required this.name,
+    required this.amount,
+    this.color,
+  });
+
+  final String name;
+  final String amount;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = StatsTokens.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          Expanded(
+            child: Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: stats.rowTitle,
+            ),
+          ),
+          const SizedBox(width: 8),
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.65),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                amount,
+                style: stats.rowAmount.copyWith(color: color),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -98,7 +144,7 @@ class StatsRatioBar extends StatelessWidget {
     super.key,
     required this.ratio,
     required this.color,
-    this.height = 5,
+    this.height = 3,
   });
 
   /// 0 ~ 1，超出会被夹住。
@@ -118,7 +164,7 @@ class StatsRatioBar extends StatelessWidget {
           decoration: BoxDecoration(color: stats.fillMuted),
           child: TweenAnimationBuilder<double>(
             tween: Tween(begin: 0, end: ratio.clamp(0.0, 1.0)),
-            duration: StatsTokens.durChart,
+            duration: context.motion(StatsTokens.durChart),
             curve: StatsTokens.curveEnter,
             builder: (context, value, _) => Align(
               alignment: Alignment.centerLeft,
@@ -161,7 +207,7 @@ class StatsPillToggle extends StatelessWidget {
     final trackRadius = stats.radiusInner;
     final last = labels.length - 1;
     return Container(
-      height: 28,
+      height: 32,
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
         color: stats.fillMuted,
@@ -172,7 +218,7 @@ class StatsPillToggle extends StatelessWidget {
           Positioned.fill(
             child: IgnorePointer(
               child: AnimatedAlign(
-                duration: StatsTokens.durTap,
+                duration: context.motion(StatsTokens.durTap),
                 curve: StatsTokens.curveEnter,
                 alignment: Alignment(-1 + 2 * selected / last, 0),
                 child: FractionallySizedBox(
@@ -242,15 +288,16 @@ class _PillChip extends StatelessWidget {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+        padding: const EdgeInsets.symmetric(horizontal: 10),
         child: Center(
           child: AnimatedDefaultTextStyle(
-            duration: StatsTokens.durTap,
+            duration: context.motion(StatsTokens.durTap),
             curve: StatsTokens.curveEnter,
-            style: TextStyle(
+            style: DefaultTextStyle.of(context).style.copyWith(
               fontSize: 12,
-              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-              color: active ? stats.primary : stats.textMuted,
+              height: 1.2,
+              fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+              color: active ? context.colors.action : stats.textMuted,
             ),
             child: Text(label),
           ),
@@ -288,7 +335,7 @@ class StatsExpandToggle extends StatelessWidget {
         style: TextButton.styleFrom(
           foregroundColor: stats.primary,
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          minimumSize: Size.zero,
+          minimumSize: const Size(0, 36),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
         child: Text(

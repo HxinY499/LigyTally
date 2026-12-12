@@ -6,6 +6,7 @@ import 'package:forui/forui.dart';
 
 import '../../core/database/app_database.dart';
 import '../../core/appearance/appearance.dart';
+import '../../core/theme/app_density.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/hero_skin.dart';
@@ -62,9 +63,15 @@ class SummaryBand extends ConsumerWidget {
     final hero = colors.hero;
     // 卡面（渐变 / 纯色 / 描边三档 + 高光层 + 阴影）全部由 HeroSurface 负责，
     // 统计页概览卡用的是同一个组件。
+    final density = context.density;
     return HeroSurface(
-      padding: const EdgeInsets.fromLTRB(22, 20, 22, 20),
-      child: _bandBody(hero, grouped),
+      padding: EdgeInsets.fromLTRB(
+        20,
+        density.space(14),
+        20,
+        density.space(20),
+      ),
+      child: _bandBody(hero, grouped, density),
     );
   }
 
@@ -80,32 +87,32 @@ class SummaryBand extends ConsumerWidget {
     return '${value.year} 年 ${value.month} 月';
   }
 
-  Widget _bandBody(HeroSkin hero, bool grouped) {
+  Widget _bandBody(HeroSkin hero, bool grouped, AppDensity density) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Text(
-              '$_periodLabel支出',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-                color: hero.foregroundSoft,
-                letterSpacing: 0.2,
+            Expanded(
+              child: Text(
+                '$_periodLabel支出',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: hero.foregroundSoft,
+                  letterSpacing: 0.2,
+                ),
               ),
             ),
-            if (onPickMonth != null) ...[
-              const Spacer(),
+            if (onPickMonth != null)
               _MonthChip(
                 hero: hero,
                 label: formatMonth(month ?? DateTime.now()),
                 onTap: onPickMonth!,
               ),
-            ],
           ],
         ),
-        const SizedBox(height: 6),
+        SizedBox(height: density.space(4)),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -113,11 +120,13 @@ class SummaryBand extends ConsumerWidget {
             cents: summary.expenseCents,
             grouped: grouped,
             size: AppText.moneyXl,
-            weight: FontWeight.w800,
+            weight: FontWeight.w700,
             hero: hero,
           ),
         ),
-        const SizedBox(height: 20),
+        SizedBox(height: density.space(20)),
+        Divider(height: 1, thickness: 0.6, color: hero.divider),
+        SizedBox(height: density.space(14)),
         Row(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
@@ -129,6 +138,7 @@ class SummaryBand extends ConsumerWidget {
                 grouped: grouped,
               ),
             ),
+            const SizedBox(width: 16),
             Expanded(
               child: _MiniStat(
                 hero: hero,
@@ -167,8 +177,8 @@ class _MonthChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.transparent,
-      borderRadius: BorderRadius.circular(999),
+      color: hero.foreground.withValues(alpha: hero.isTinted ? 0.10 : 0.05),
+      borderRadius: context.radii.blockAll,
       clipBehavior: Clip.antiAlias,
       child: Tooltip(
         message: '选择月份',
@@ -178,7 +188,7 @@ class _MonthChip extends StatelessWidget {
           splashColor: hero.splash,
           hoverColor: hero.splash,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 5, 8, 5),
+            padding: const EdgeInsets.fromLTRB(11, 8, 8, 8),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -186,7 +196,7 @@ class _MonthChip extends StatelessWidget {
                   label,
                   style: TextStyle(
                     fontSize: 13,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: FontWeight.w500,
                     color: hero.foreground,
                     letterSpacing: 0.2,
                   ),
@@ -229,7 +239,7 @@ class _HeroMoney extends StatelessWidget {
     required this.grouped,
     required this.size,
     required this.hero,
-    this.weight = FontWeight.w700,
+    required this.weight,
     this.signed = false,
   });
 
@@ -263,6 +273,8 @@ class _HeroMoney extends StatelessWidget {
       weight: weight,
       height: 1.1,
     );
+    final digits = formatMoneyDigits(cents, grouped: grouped);
+    final decimal = digits.indexOf('.');
     return AnimatedMoneyText(
       segments: [
         // 正负号不逐位翻：它不是一个「位」，翻转反而会让人以为数值在变。
@@ -272,35 +284,33 @@ class _HeroMoney extends StatelessWidget {
           style: AppText.money(
             _currencySize,
             color: hero.foregroundSoft,
-            weight: FontWeight.w600,
+            weight: FontWeight.w500,
             height: 1.1,
-          ),
+          ).copyWith(letterSpacing: size * 0.06),
         ),
-        MoneySegment(_digits, style: base, animate: true),
+        if (size == AppText.moneyXl) ...[
+          MoneySegment(
+            digits.substring(0, decimal),
+            style: base,
+            animate: true,
+          ),
+          MoneySegment(
+            digits.substring(decimal),
+            style: AppText.money(
+              AppText.moneyLg,
+              color: hero.foreground,
+              weight: FontWeight.w600,
+              height: 1.1,
+            ),
+            animate: true,
+          ),
+        ] else
+          MoneySegment(digits, style: base, animate: true),
       ],
     );
   }
 
   String get _sign => cents < 0 ? '-' : (signed && cents > 0 ? '+' : '');
-
-  String get _digits {
-    final absolute = cents.abs();
-    final yuan = absolute ~/ 100;
-    final fraction = absolute % 100;
-    final yuanText = grouped ? _groupInt(yuan) : yuan.toString();
-    return '$yuanText.${fraction.toString().padLeft(2, '0')}';
-  }
-}
-
-String _groupInt(int value) {
-  final raw = value.toString();
-  final buffer = StringBuffer();
-  final length = raw.length;
-  for (var i = 0; i < length; i++) {
-    if (i > 0 && (length - i) % 3 == 0) buffer.write(',');
-    buffer.write(raw[i]);
-  }
-  return buffer.toString();
 }
 
 class _MiniStat extends StatelessWidget {
@@ -339,7 +349,7 @@ class _MiniStat extends StatelessWidget {
             cents: cents,
             grouped: grouped,
             size: AppText.moneyMd,
-            weight: FontWeight.w800,
+            weight: FontWeight.w600,
             hero: hero,
             signed: signed,
           ),

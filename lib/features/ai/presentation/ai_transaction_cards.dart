@@ -88,10 +88,10 @@ class _AiTransactionCardsState extends ConsumerState<AiTransactionCards> {
             if (index > 0)
               Divider(
                 height: 1,
-                thickness: 1,
-                indent: 18,
-                endIndent: 18,
-                color: colors.fill,
+                thickness: 0.6,
+                indent: 16 + CategoryIconBadge.large + 12,
+                endIndent: 16,
+                color: colors.lineSoft,
               ),
             _CardRow(
               item: items[index],
@@ -115,7 +115,6 @@ class _CardRow extends StatelessWidget {
     final colors = context.colors;
     final isExpense = item.transaction.kind == 0;
     final color = isExpense ? colors.expense : colors.income;
-    final soft = isExpense ? colors.expenseSoft : colors.incomeSoft;
     final extra = item.transaction.locationAndNote;
     final occurredAt = DateTime.fromMillisecondsSinceEpoch(
       item.transaction.occurredAt,
@@ -126,18 +125,15 @@ class _CardRow extends StatelessWidget {
       splashColor: colors.ripple,
       hoverColor: colors.ripple,
       child: Padding(
-        // 和首页账单行同一套尺寸：左右 18 是版面骨架不随密度缩，
-        // 上下跟着密度档走。
         padding: EdgeInsets.symmetric(
-          horizontal: 18,
+          horizontal: 16,
           vertical: context.density.space(12),
         ),
         child: Row(
           children: [
-            CategoryIconBadge(
+            CategoryIconBadge.ledger(
               iconKey: item.category.iconKey,
-              color: color,
-              background: soft,
+              colors: colors,
               diameter: CategoryIconBadge.large,
             ),
             const SizedBox(width: 12),
@@ -169,9 +165,21 @@ class _CardRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Text(
-              '${isExpense ? '-' : '+'}${formatMoney(item.transaction.amountCents)}',
-              style: AppText.money(16, color: color, weight: FontWeight.w800),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * 0.42,
+              ),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  '${isExpense ? '-' : '+'}${formatMoney(item.transaction.amountCents)}',
+                  style: AppText.money(
+                    16,
+                    color: color,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

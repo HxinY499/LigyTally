@@ -217,7 +217,7 @@ class _ExclusionSheetState extends State<_ExclusionSheet> {
                           '排除分类',
                           textAlign: TextAlign.center,
                           style: text.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -241,7 +241,7 @@ class _ExclusionSheetState extends State<_ExclusionSheet> {
                 ],
               ),
             ),
-            const Divider(height: 1),
+            Divider(height: 1, thickness: 0, color: colors.line),
             ConstrainedBox(
               constraints: BoxConstraints(
                 maxHeight: MediaQuery.sizeOf(context).height * 0.5,
@@ -274,6 +274,7 @@ class _ExclusionSheetState extends State<_ExclusionSheet> {
                       CategoryPicker(
                         categories: section.categories,
                         selectedIds: _selected,
+                        parentIncludesChildren: true,
                         accent: colors.primary,
                         accentSoft: colors.primarySoft,
                         // 浮层的卡面已经是白的，底座只能往下走一档。
@@ -302,14 +303,14 @@ class _SectionLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 10, 4, 2),
+      padding: const EdgeInsets.fromLTRB(6, 14, 6, 6),
       child: Align(
         alignment: Alignment.centerLeft,
         child: Text(
           text,
           style: TextStyle(
             fontSize: 12,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w600,
             color: context.colors.muted,
           ),
         ),
@@ -341,7 +342,7 @@ class _SheetAction extends StatelessWidget {
           label,
           style: Theme.of(context).textTheme.bodyMedium?.copyWith(
             color: primary ? colors.primary : colors.muted,
-            fontWeight: primary ? FontWeight.w700 : FontWeight.w500,
+            fontWeight: primary ? FontWeight.w600 : FontWeight.w500,
           ),
         ),
       ),

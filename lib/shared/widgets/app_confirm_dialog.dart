@@ -36,8 +36,10 @@ Future<bool> showAppConfirmDialog(
       final accentColor = accent ?? colors.danger;
       return Dialog(
         backgroundColor: colors.surface,
-        shape: RoundedRectangleBorder(borderRadius: context.radii.sheetAll),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 40),
+        shape: context.radii.sheetShape,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 24),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 20),
           child: Column(
@@ -49,8 +51,8 @@ Future<bool> showAppConfirmDialog(
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 17,
-                      fontWeight: FontWeight.w700,
-                      height: 1.4,
+                      fontWeight: FontWeight.w600,
+                      height: 1.5,
                       color: colors.ink,
                     ),
                   ),
@@ -96,8 +98,9 @@ class AppConfirmButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final accentColor = accent ?? colors.primary;
-    final onAccent = colors.isDark ? colors.canvasBase : Colors.white;
+    final accentColor = accent == null || accent == colors.primary
+        ? colors.action
+        : accent!;
     final shape = RoundedRectangleBorder(borderRadius: context.radii.sheetAll);
     const padding = EdgeInsets.symmetric(vertical: 13);
 
@@ -110,14 +113,14 @@ class AppConfirmButtons extends StatelessWidget {
             onPressed: onConfirm,
             style: FilledButton.styleFrom(
               backgroundColor: accentColor,
-              foregroundColor: onAccent,
+              foregroundColor: colors.onAction,
               elevation: 0,
               padding: padding,
               shape: shape,
             ),
             child: Text(
               confirmLabel,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
           ),
         ),
@@ -138,7 +141,7 @@ class AppConfirmButtons extends StatelessWidget {
                 cancelLabel,
                 style: const TextStyle(
                   fontSize: 16,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: FontWeight.w500,
                 ),
               ),
             ),

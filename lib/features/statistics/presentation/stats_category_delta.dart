@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/database/app_database.dart';
+import '../../../core/theme/app_density.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import 'category_transactions_sheet.dart';
@@ -146,7 +147,7 @@ class _CategoryDeltaListState extends State<CategoryDeltaList> {
             onOpen: _openDetails,
           ),
         if (increased.isNotEmpty && decreased.isNotEmpty)
-          Divider(height: 18, color: stats.divider, thickness: 1),
+          Divider(height: 24, color: stats.divider, thickness: 0),
         if (decreased.isNotEmpty)
           _Group(
             label: '$label减少',
@@ -191,7 +192,7 @@ class _Group extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(bottom: 2),
+          padding: const EdgeInsets.only(bottom: 6),
           child: Text(
             label,
             style: stats.captionSection.copyWith(
@@ -239,7 +240,7 @@ class _DeltaRow extends StatelessWidget {
       child: InkWell(
         onTap: () => onOpen(item, color),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+          padding: context.density.vertical(11),
           child: Row(
             children: [
               // 底座跟着全应用统一成圆片（原来这一处是圆角方形）。底色只能
@@ -247,7 +248,7 @@ class _DeltaRow extends StatelessWidget {
               CategoryIconBadge(
                 iconKey: item.iconKey,
                 color: color,
-                background: color.withValues(alpha: 0.12),
+                background: color.withValues(alpha: 0.09),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -255,54 +256,43 @@ class _DeltaRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: stats.rowTitle,
+                    StatsCategoryLine(
+                      name: item.name,
+                      amount: formatMoney(
+                        item.deltaCents,
+                        signed: true,
+                        grouped: grouped,
+                      ),
+                      color: color,
                     ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '${formatMoney(item.comparisonCents, grouped: grouped)}'
-                      ' → ${formatMoney(item.currentCents, grouped: grouped)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: stats.rowMeta,
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${formatMoney(item.comparisonCents, grouped: grouped)}'
+                            ' → ${formatMoney(item.currentCents, grouped: grouped)}',
+                            style: stats.rowMeta,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Icon(
+                          up ? FLucideIcons.arrowUp : FLucideIcons.arrowDown,
+                          size: 11,
+                          color: color,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          _magnitude(item),
+                          style: stats.rowMeta.copyWith(color: color),
+                        ),
+                      ],
                     ),
                   ],
                 ),
               ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    formatMoney(
-                      item.deltaCents,
-                      signed: true,
-                      grouped: grouped,
-                    ),
-                    style: stats.rowAmount.copyWith(color: color),
-                  ),
-                  const SizedBox(height: 3),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        up ? FLucideIcons.arrowUp : FLucideIcons.arrowDown,
-                        size: 10,
-                        color: color,
-                      ),
-                      const SizedBox(width: 2),
-                      Text(
-                        _magnitude(item),
-                        style: stats.rowMeta.copyWith(color: color),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+              const SizedBox(width: 6),
+              Icon(FLucideIcons.chevronRight, size: 15, color: stats.textFaint),
             ],
           ),
         ),
