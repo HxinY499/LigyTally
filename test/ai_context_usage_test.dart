@@ -63,6 +63,37 @@ void main() {
     expect(occupiedTokens(latest), 1020);
     expect(formatTokenCount(1020), '1,020');
     expect(formatTokenCount(1000000), '1,000,000');
+    expect(contextUsageParts(latest).map((part) => (part.label, part.tokens)), [
+      ('缓存命中', 600),
+      ('缓存未命中', 400),
+      ('输出', 20),
+    ]);
+  });
+
+  test('推理从输出里划出，没有缓存明细时输入整段保留', () {
+    final split = contextUsageParts(
+      const AiUsage(
+        inputTokens: 1000,
+        outputTokens: 20,
+        totalTokens: 1020,
+        cachedInputTokens: 600,
+        reasoningTokens: 12,
+      ),
+    );
+    expect(split.map((part) => (part.label, part.tokens)).toList(), [
+      ('缓存命中', 600),
+      ('缓存未命中', 400),
+      ('推理', 12),
+      ('输出', 8),
+    ]);
+
+    final wholeInput = contextUsageParts(
+      const AiUsage(inputTokens: 1000, outputTokens: 20, totalTokens: 1020),
+    );
+    expect(wholeInput.map((part) => (part.label, part.tokens)).toList(), [
+      ('输入', 1000),
+      ('输出', 20),
+    ]);
   });
 
   testWidgets('点击占用比例可以看到输入、输出和缓存命中', (tester) async {
@@ -106,10 +137,11 @@ void main() {
     await tester.tap(find.text('0.10%'));
     await tester.pumpAndSettle();
 
-    expect(find.text('0.10%'), findsNWidgets(2));
+    expect(find.text('0.10%'), findsOneWidget);
+    expect(find.text('已用 0.10%'), findsOneWidget);
     expect(find.text('1,020 / 1,000,000'), findsOneWidget);
-    expect(find.text('占本轮用量'), findsOneWidget);
-    expect(find.text('1,000'), findsOneWidget);
+    expect(find.text('占本轮用量'), findsNothing);
+    expect(find.text('输入'), findsNothing);
     expect(find.text('20'), findsOneWidget);
     expect(find.text('600'), findsOneWidget);
     expect(find.text('缓存命中'), findsOneWidget);
@@ -119,35 +151,30 @@ void main() {
     final track = tester.getSize(
       find.byKey(const ValueKey('context-occupancy-track')),
     );
-    final fill = tester.getSize(
-      find.byKey(const ValueKey('context-occupancy-fill')),
+    final hit = tester.getSize(
+      find.byKey(const ValueKey('context-segment-缓存命中')),
     );
-    expect(fill.width, greaterThan(0));
-    expect(fill.height, track.height);
-    expect(fill.width, lessThan(track.width));
+    final miss = tester.getSize(
+      find.byKey(const ValueKey('context-segment-缓存未命中')),
+    );
+    final output = tester.getSize(
+      find.byKey(const ValueKey('context-segment-输出')),
+    );
+    expect(hit.height, track.height);
+    expect(hit.width, greaterThan(miss.width));
+    expect(miss.width, greaterThan(output.width));
+    expect(hit.width + miss.width + output.width, lessThan(track.width));
     expect(
       tester
           .widget<ColoredBox>(
-            find.byKey(const ValueKey('context-occupancy-fill')),
+            find.byKey(const ValueKey('context-segment-缓存命中')),
           )
           .color,
-      AppColors.light.action,
-    );
-    final inputFill = tester.getSize(
-      find.byKey(const ValueKey('context-part-fill-输入')),
-    );
-    expect(inputFill.height, 6);
-    expect(
-      inputFill.width,
-      greaterThan(
-        tester
-            .getSize(find.byKey(const ValueKey('context-part-fill-输出')))
-            .width,
-      ),
+      AppColors.light.primary,
     );
   });
 
-  testWidgets('上下文快满时进度条换成提醒色', (tester) async {
+  testWidgets('上下文快满时占用画满窗口的对应比例', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -187,69 +214,19 @@ void main() {
     final track = tester.getSize(
       find.byKey(const ValueKey('context-occupancy-track')),
     );
-    final fill = tester.getSize(
-      find.byKey(const ValueKey('context-occupancy-fill')),
+    final input = tester.getSize(
+      find.byKey(const ValueKey('context-segment-输入')),
     );
-    expect(fill.height, track.height);
-    expect(fill.width / track.width, closeTo(0.95, 0.02));
-    expect(
-      tester
-          .widget<ColoredBox>(
-            find.byKey(const ValueKey('context-occupancy-fill')),
-          )
-          .color,
-      AppColors.light.danger,
+    final output = tester.getSize(
+      find.byKey(const ValueKey('context-segment-输出')),
     );
+    expect(input.height, track.height);
+    expect((input.width + output.width) / track.width, closeTo(0.95, 0.02));
+    expect(input.width, greaterThan(output.width));
+    expect(find.text('已用 95%'), findsOneWidget);
   });
 
-  testWidgets('上下文过了七成时进度条换成强调色', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-
-    final controller = UseChatController(
-      provider: _IdleProvider(),
-      initial: AiConversation(
-        id: 'c',
-        messages: [
-          AiMessage(
-            id: 'a',
-            role: AiRole.assistant,
-            parts: const [TextPart('偏多')],
-            usage: const AiUsage(
-              inputTokens: 700000,
-              outputTokens: 50000,
-              totalTokens: 750000,
-            ),
-          ),
-        ],
-      ),
-    );
-    addTearDown(controller.dispose);
-
-    await tester.pumpWidget(
-      _host(
-        Scaffold(
-          body: AiChatPane(controller: controller, model: 'deepseek-flash'),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('75%'));
-    await tester.pumpAndSettle();
-
-    expect(
-      tester
-          .widget<ColoredBox>(
-            find.byKey(const ValueKey('context-occupancy-fill')),
-          )
-          .color,
-      AppColors.light.accent,
-    );
-  });
-
-  testWidgets('模型没写上下文长度时不画窗口进度条', (tester) async {
+  testWidgets('模型没写上下文长度时进度条按本轮构成铺满', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -289,10 +266,19 @@ void main() {
     await tester.tap(find.text('1,020'));
     await tester.pumpAndSettle();
 
+    expect(find.text('已用 1,020'), findsOneWidget);
     expect(find.text('1,020 / 1,000,000'), findsNothing);
-    expect(find.byKey(const ValueKey('context-occupancy-track')), findsNothing);
-    expect(find.text('占本轮用量'), findsOneWidget);
     expect(find.text('输入'), findsOneWidget);
     expect(find.text('输出'), findsOneWidget);
+    final track = tester.getSize(
+      find.byKey(const ValueKey('context-occupancy-track')),
+    );
+    final input = tester.getSize(
+      find.byKey(const ValueKey('context-segment-输入')),
+    );
+    final output = tester.getSize(
+      find.byKey(const ValueKey('context-segment-输出')),
+    );
+    expect(input.width + output.width, closeTo(track.width, 0.5));
   });
 }

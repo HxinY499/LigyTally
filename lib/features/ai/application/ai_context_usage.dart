@@ -33,6 +33,54 @@ String formatTokenCount(int value) {
   return buffer.toString();
 }
 
+/// 能首尾相接画进同一根进度条的一段。
+///
+/// 各段不重叠：缓存命中、缓存未命中拆的是输入，推理从输出里划出来。
+class ContextUsagePart {
+  const ContextUsagePart(this.label, this.tokens);
+
+  final String label;
+  final int tokens;
+}
+
+/// 这一轮用量里，能叠到同一根条上的分段。token 为 0 的段不出现。
+List<ContextUsagePart> contextUsageParts(AiUsage usage) {
+  final parts = <ContextUsagePart>[];
+  final input = usage.inputTokens;
+  final cached = usage.cachedInputTokens;
+  if (input != null && input > 0) {
+    if (cached != null) {
+      final hit = cached.clamp(0, input);
+      final miss = input - hit;
+      if (hit > 0) parts.add(ContextUsagePart('缓存命中', hit));
+      if (miss > 0) parts.add(ContextUsagePart('缓存未命中', miss));
+    } else {
+      parts.add(ContextUsagePart('输入', input));
+    }
+  } else if (cached != null && cached > 0) {
+    parts.add(ContextUsagePart('缓存命中', cached));
+  }
+
+  final output = usage.outputTokens;
+  if (output != null && output > 0) {
+    final reasoning = usage.reasoningTokens;
+    if (reasoning != null && reasoning > 0) {
+      final thought = reasoning.clamp(0, output);
+      final answer = output - thought;
+      if (thought > 0) parts.add(ContextUsagePart('推理', thought));
+      if (answer > 0) parts.add(ContextUsagePart('输出', answer));
+    } else {
+      parts.add(ContextUsagePart('输出', output));
+    }
+  }
+
+  if (parts.isEmpty) {
+    final total = usage.resolvedTotal;
+    if (total != null && total > 0) parts.add(ContextUsagePart('已用', total));
+  }
+  return parts;
+}
+
 /// 占用占窗口的百分比。不足 1% 时保留两位，避免显示成 0%。
 String formatContextShare(int used, int limit) {
   if (limit <= 0) return '0%';

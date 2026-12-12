@@ -3,6 +3,7 @@ import 'package:flutter_ai_client/flutter_ai_client.dart';
 
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/color_shift.dart';
 import '../application/ai_context_usage.dart';
 
 /// 输入框上方的上下文占用。数字来自最近一次回复里的 `usage`。
@@ -72,14 +73,18 @@ class AiContextUsageButton extends StatelessWidget {
   }
 }
 
-/// 窗口快满时进度条从品牌色换成提醒色，数字跟条用同一色。
-const _contextWarnAt = 0.7;
-const _contextHotAt = 0.9;
-
-Color _windowColor(AppColors colors, double ratio) {
-  if (ratio >= _contextHotAt) return colors.danger;
-  if (ratio >= _contextWarnAt) return colors.accent;
-  return colors.action;
+/// 分段色从当前主色转开，深浅主题和自选强调色都跟着走。
+///
+/// 固定死四套色值的话，用户把主题换成橙色后，缓存命中仍是蓝的，
+/// 和页面上的主色各说各话。色相间隔拉开，相邻两段不会糊成一段。
+Color contextPartColor(AppColors colors, String label) {
+  final shift = switch (label) {
+    '缓存未命中' => 150.0,
+    '推理' => 45.0,
+    '输出' => 280.0,
+    _ => 0.0,
+  };
+  return rotateHue(colors.primary, shift);
 }
 
 class _ContextUsageSheet extends StatelessWidget {
@@ -94,12 +99,8 @@ class _ContextUsageSheet extends StatelessWidget {
     final used = occupiedTokens(usage);
     final limit = contextTokens;
     final hasWindow = limit != null && limit > 0;
-    final windowRatio = hasWindow ? used / limit : 0.0;
-    final meterColor = hasWindow
-        ? _windowColor(colors, windowRatio)
-        : colors.ink;
-    final cached = usage.cachedInputTokens;
-    final miss = cacheMissTokens(usage);
+    final parts = contextUsageParts(usage);
+    final share = hasWindow ? '已用 ${formatContextShare(used, limit)}' : null;
     return SafeArea(
       top: false,
       child: Material(
@@ -122,37 +123,32 @@ class _ContextUsageSheet extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              child: Text(
+                '上下文用量',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
+                  color: colors.ink,
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: Row(
                 children: [
-                  Row(
-                    children: [
-                      Text(
-                        '上下文',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          height: 1.2,
-                          color: colors.ink,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        hasWindow
-                            ? formatContextShare(used, limit)
-                            : formatTokenCount(used),
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w600,
-                          height: 1.2,
-                          color: meterColor,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    share ?? '已用 ${formatTokenCount(used)}',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      height: 1.2,
+                      color: colors.ink,
+                    ),
                   ),
-                  if (hasWindow) ...[
-                    const SizedBox(height: 4),
+                  const Spacer(),
+                  if (hasWindow)
                     Text(
                       '${formatTokenCount(used)} / ${formatTokenCount(limit)}',
                       style: TextStyle(
@@ -161,43 +157,25 @@ class _ContextUsageSheet extends StatelessWidget {
                         color: colors.muted,
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    Semantics(
-                      label: '上下文占用',
-                      value: formatContextShare(used, limit),
-                      child: _UsageTrack(
-                        key: const ValueKey('context-occupancy-track'),
-                        ratio: windowRatio,
-                        color: meterColor,
-                        height: 10,
-                        // 窗口通常是一百万 token。一轮只占千分之一时，
-                        // 按真实比例画出来比 0% 还细，看不出「已经用上了」。
-                        // 数字仍是精确百分比，这截只保证非零占用看得见。
-                        minVisible: 4,
-                        fillKey: const ValueKey('context-occupancy-fill'),
-                      ),
-                    ),
-                  ],
                 ],
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 18, 20, 6),
-              child: Text(
-                '占本轮用量',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.2,
-                  color: colors.muted,
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+              child: Semantics(
+                label: '上下文占用',
+                value: share ?? formatTokenCount(used),
+                child: _StackedUsageBar(
+                  key: const ValueKey('context-occupancy-track'),
+                  parts: parts,
+                  occupied: used,
+                  scale: hasWindow
+                      ? limit
+                      : parts.fold(0, (sum, part) => sum + part.tokens),
                 ),
               ),
             ),
-            _partRow(context, '输入', usage.inputTokens ?? 0, used),
-            _partRow(context, '输出', usage.outputTokens ?? 0, used),
-            if (cached != null) _partRow(context, '缓存命中', cached, used),
-            if (miss != null) _partRow(context, '缓存未命中', miss, used),
-            if (usage.reasoningTokens != null)
-              _partRow(context, '推理', usage.reasoningTokens!, used),
+            for (final part in parts) _legendRow(context, part),
             const SizedBox(height: 12),
           ],
         ),
@@ -205,51 +183,36 @@ class _ContextUsageSheet extends StatelessWidget {
     );
   }
 
-  /// 明细按本轮已占用来量，不按窗口。
-  ///
-  /// 和上面那根窗口条不是同一把尺子：窗口条回答「还剩多少」，
-  /// 这里回答「这一轮里各部分谁大」。画到窗口上时，几千 token
-  /// 在一百万的窗口里挤成同一条缝，输入和输出就分不出来了。
-  Widget _partRow(BuildContext context, String label, int part, int used) {
+  Widget _legendRow(BuildContext context, ContextUsagePart part) {
     final colors = context.colors;
-    final ratio = used <= 0 ? 0.0 : part / used;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 7, 20, 7),
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 2),
       child: Row(
         children: [
-          SizedBox(
-            width: 80,
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: contextPartColor(colors, part.label),
+              borderRadius: BorderRadius.circular(2),
+            ),
+            child: const SizedBox.square(dimension: 8),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
             child: Text(
-              label,
+              part.label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 14, height: 1.2, color: colors.muted),
             ),
           ),
-          Expanded(
-            child: _UsageTrack(
-              key: ValueKey('context-part-$label'),
-              ratio: ratio,
-              color: colors.action,
-              height: 6,
-              fillKey: ValueKey('context-part-fill-$label'),
-            ),
-          ),
           const SizedBox(width: 12),
-          SizedBox(
-            width: 84,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerRight,
-              child: Text(
-                formatTokenCount(part),
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  height: 1.2,
-                  color: colors.ink,
-                ),
-              ),
+          Text(
+            formatTokenCount(part.tokens),
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+              height: 1.2,
+              color: colors.ink,
             ),
           ),
         ],
@@ -258,100 +221,77 @@ class _ContextUsageSheet extends StatelessWidget {
   }
 }
 
-/// 圆角轨道。和更新下载条一样不用 [LinearProgressIndicator]：
-/// 只要一根纯色条和一个浅色槽，颜色和圆角都走本应用的色板。
-class _UsageTrack extends StatelessWidget {
-  const _UsageTrack({
+/// 一根轨道：左侧各段首尾相接，右侧留下的是还没用到的窗口。
+///
+/// 没写上下文长度时 [scale] 就是各段之和，条被占满，因为不知道还剩多少。
+class _StackedUsageBar extends StatelessWidget {
+  const _StackedUsageBar({
     super.key,
-    required this.ratio,
-    required this.color,
-    required this.height,
-    this.minVisible = 0,
-    this.fillKey,
+    required this.parts,
+    required this.occupied,
+    required this.scale,
   });
 
-  final double ratio;
-  final Color color;
-  final double height;
-
-  /// 非零比例至少占这么多逻辑像素。0 表示按真实比例画，细到看不见也行。
-  final double minVisible;
-  final Key? fillKey;
+  final List<ContextUsagePart> parts;
+  final int occupied;
+  final int scale;
 
   @override
   Widget build(BuildContext context) {
-    final target = ratio.isFinite ? ratio.clamp(0.0, 1.0) : 0.0;
+    final colors = context.colors;
+    final partSum = parts.fold<int>(0, (sum, part) => sum + part.tokens);
+    final usedRatio = scale <= 0 ? 0.0 : (occupied / scale).clamp(0.0, 1.0);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(context.radii.block),
+      borderRadius: BorderRadius.circular(4),
       child: SizedBox(
-        height: height,
+        height: 8,
         width: double.infinity,
         child: TweenAnimationBuilder<double>(
-          tween: Tween<double>(begin: 0, end: target),
+          tween: Tween<double>(begin: 0, end: usedRatio),
           duration: context.motion(const Duration(milliseconds: 260)),
           curve: context.motion.curve(Curves.easeOut),
-          builder: (context, value, _) => _TrackFill(
-            value: value,
-            color: color,
-            trackColor: context.colors.fill,
-            minVisible: minVisible,
-            fillKey: fillKey,
+          builder: (context, value, _) => LayoutBuilder(
+            builder: (context, constraints) {
+              final widths = _widths(constraints.maxWidth * value, partSum);
+              final children = <Widget>[ColoredBox(color: colors.fill)];
+              var cursor = 0.0;
+              for (var i = 0; i < parts.length; i++) {
+                children.add(
+                  Positioned(
+                    left: cursor,
+                    top: 0,
+                    bottom: 0,
+                    width: widths[i],
+                    child: ColoredBox(
+                      key: ValueKey('context-segment-${parts[i].label}'),
+                      color: contextPartColor(colors, parts[i].label),
+                    ),
+                  ),
+                );
+                cursor += widths[i];
+              }
+              return Stack(fit: StackFit.expand, children: children);
+            },
           ),
         ),
       ),
     );
   }
-}
 
-class _TrackFill extends StatelessWidget {
-  const _TrackFill({
-    required this.value,
-    required this.color,
-    required this.trackColor,
-    required this.minVisible,
-    this.fillKey,
-  });
-
-  final double value;
-  final Color color;
-  final Color trackColor;
-  final double minVisible;
-  final Key? fillKey;
-
-  @override
-  Widget build(BuildContext context) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.maxWidth;
-        final raw = maxWidth * value;
-        final width = _fillWidth(raw, maxWidth);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: trackColor),
-            // ColoredBox 没有子组件时收成约束的最小值。
-            // 只给宽度时高度是 0，进条画不出来。
-            Align(
-              alignment: Alignment.centerLeft,
-              child: SizedBox(
-                width: width,
-                height: constraints.maxHeight,
-                child: ColoredBox(key: fillKey, color: color),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  double _fillWidth(double raw, double maxWidth) {
-    if (value <= 0 || maxWidth <= 0) return 0;
-    if (raw >= maxWidth) return maxWidth;
-    final floor = minVisible <= 0
-        ? 0.0
-        : (minVisible < maxWidth ? minVisible : maxWidth);
-    if (raw >= floor) return raw;
-    return floor;
+  /// 最后一段吃掉余数，避免各段宽度四舍五入后中间裂开一条缝。
+  List<double> _widths(double usedWidth, int partSum) {
+    if (parts.isEmpty || partSum <= 0 || usedWidth <= 0) {
+      return List<double>.filled(parts.length, 0);
+    }
+    final widths = <double>[];
+    var used = 0.0;
+    for (var i = 0; i < parts.length; i++) {
+      final width = i == parts.length - 1
+          ? usedWidth - used
+          : usedWidth * parts[i].tokens / partSum;
+      widths.add(width < 0 ? 0 : width);
+      used += widths.last;
+    }
+    return widths;
   }
 }
