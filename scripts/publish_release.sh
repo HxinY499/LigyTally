@@ -6,21 +6,7 @@ set -euo pipefail
 # notes 必须先给人看过；没确认之前不要跑这个脚本。
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-OS_NAME="$(uname -s)"
-BUCKET="ligy-tally-releases"
-
-# 清单和 APK 走**两个不同的域名**，不要合成一个常量。
-#
-# 清单必须留在 OSS 默认域名：应用把这条地址硬编码在 `kUpdateManifestUrl` 里，
-# 换了就等于所有已安装版本都查不到更新。JSON 在这个域名上可以匿名读。
-MANIFEST_BASE="https://ligy-tally-releases.oss-cn-hangzhou.aliyuncs.com"
-
-# APK 只能从自定义域名下。OSS 默认域名对 APK 返回 400（ApkDownloadForbidden），
-# 而且返回的是一段 XML，浏览器里看不出下到的不是包——1.5.11 就是这么翻车的。
-#
-# 这一行以前写的是 MANIFEST_BASE，于是每次发版都要手工把清单里的 apk_url 改成
-# 自定义域名再重传一次。漏掉这一步的后果是「清单正常、用户一点更新就失败」。
-DOWNLOAD_BASE="https://releases.ligezhang.cn"
+source "$ROOT_DIR/scripts/release_common.sh"
 
 NOTES="${1:-}"
 if [[ -z "$NOTES" ]]; then
@@ -42,14 +28,9 @@ if ! printf '%s\n' "$NOTES" | grep -qE '^- '; then
   exit 1
 fi
 
-if ! command -v ossutil >/dev/null; then
-  echo "未找到 ossutil。先安装并完成 ossutil config。" >&2
-  exit 1
-fi
-if [[ ! -f "$HOME/.ossutilconfig" ]]; then
-  echo "未找到 ~/.ossutilconfig，先登录 ossutil。" >&2
-  exit 1
-fi
+require_oss_auth
+require_cmd python3
+require_cmd curl
 
 cd "$ROOT_DIR"
 
@@ -72,18 +53,7 @@ if [[ ! "$SHA256" =~ ^[0-9a-fA-F]{64}$ ]]; then
   exit 1
 fi
 
-case "$OS_NAME" in
-  Darwin)
-    APK_SIZE="$(stat -f '%z' "$APK_PATH")"
-    ;;
-  Linux)
-    APK_SIZE="$(stat -c '%s' "$APK_PATH")"
-    ;;
-  *)
-    echo "不支持的系统: $OS_NAME" >&2
-    exit 1
-    ;;
-esac
+APK_SIZE="$(file_size "$APK_PATH")"
 if [[ ! "$APK_SIZE" =~ ^[0-9]+$ ]]; then
   echo "无法读取 APK 大小: $APK_PATH" >&2
   exit 1
@@ -109,20 +79,20 @@ with open(path, "w", encoding="utf-8") as fh:
     fh.write("\n")
 PY
 
-ossutil cp "$APK_PATH" "oss://$BUCKET/$APK_NAME" \
+ossutil cp "$APK_PATH" "oss://$RELEASE_BUCKET/$APK_NAME" \
   --acl public-read \
   --content-type application/vnd.android.package-archive \
   --force
-ossutil cp "$APK_PATH" "oss://$BUCKET/LigyTally-latest.apk" \
+ossutil cp "$APK_PATH" "oss://$RELEASE_BUCKET/LigyTally-latest.apk" \
   --acl public-read \
   --content-type application/vnd.android.package-archive \
   --force
-ossutil cp "$SHA_PATH" "oss://$BUCKET/$APK_NAME.sha256" \
+ossutil cp "$SHA_PATH" "oss://$RELEASE_BUCKET/$APK_NAME.sha256" \
   --acl public-read \
   --content-type text/plain \
   --force
 # 清单最后传，避免客户端先看到新版本却还下不到包。
-ossutil cp "$MANIFEST_PATH" "oss://$BUCKET/latest.json" \
+ossutil cp "$MANIFEST_PATH" "oss://$RELEASE_BUCKET/latest.json" \
   --acl public-read \
   --content-type application/json \
   --cache-control "no-cache" \
