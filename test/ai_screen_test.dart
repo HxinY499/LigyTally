@@ -636,6 +636,42 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
+  testWidgets('带图片的用户消息把坏图收成说明，文字仍在旁边', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'c-photo',
+        messages: [
+          AiMessage(
+            id: 'u-photo',
+            role: AiRole.user,
+            parts: [
+              FilePart(
+                mediaType: 'image/png',
+                bytes: Uint8List.fromList(const [1, 2, 3]),
+                name: 'bad.png',
+              ),
+              const TextPart('午饭 28 元'),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(_chatHost(controller));
+    await tester.pump();
+
+    expect(find.text('午饭 28 元'), findsOneWidget);
+    expect(find.text('无法显示'), findsOneWidget);
+    expect(find.text('bad.png'), findsNothing);
+  });
+
   testWidgets('分享一条消息可以选择图片或文本', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
