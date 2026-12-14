@@ -604,9 +604,7 @@ class _ChatBody extends StatelessWidget {
         onPickReasoning: onPickReasoning,
         turnStartedAt: () => session.turnStartedAt,
         elapsedOverride: session.elapsedOverrideFor,
-        empty: _AiWelcome(
-          onSelected: (text) => unawaited(session.chat.sendText(text)),
-        ),
+        empty: const _AiWelcome(),
         banner: ListenableBuilder(
           listenable: session.chat,
           builder: (context, _) {
@@ -645,99 +643,117 @@ class _ChatBody extends StatelessWidget {
 
 /// 新会话和配置引导共用的双页账本标记。
 class _AssistantHeading extends StatelessWidget {
-  const _AssistantHeading(this.title, this.description);
+  const _AssistantHeading(
+    this.title,
+    this.description, {
+    this.titleSize = 26,
+    this.compact = false,
+    this.footnote,
+  });
 
   final String title;
   final String description;
+  final double titleSize;
+
+  /// 空状态把标记收成印章，标题和说明聚成一组，其余留给空白。
+  final bool compact;
+  final String? footnote;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final mark = ExcludeSemantics(
+      child: SizedBox(
+        width: 88,
+        height: 78,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            Transform.translate(
+              offset: const Offset(-7, -3),
+              child: Transform.rotate(
+                angle: -0.21,
+                child: Container(
+                  width: 49,
+                  height: 60,
+                  decoration: ShapeDecoration(
+                    color: Color.lerp(colors.primarySoft, colors.primary, 0.32),
+                    shape: context.radii.blockShape(),
+                  ),
+                ),
+              ),
+            ),
+            Transform.translate(
+              offset: const Offset(6, 3),
+              child: Transform.rotate(
+                angle: 0.12,
+                child: Container(
+                  width: 51,
+                  height: 62,
+                  decoration: ShapeDecoration(
+                    color: colors.surface,
+                    shape: context.radii.blockShape(
+                      side: BorderSide(color: colors.lineSoft),
+                    ),
+                    shadows: colors.shadowCard,
+                  ),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        FLucideIcons.sparkles,
+                        size: 24,
+                        color: colors.action,
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: 24,
+                        child: Divider(
+                          height: 2,
+                          thickness: 2,
+                          color: colors.line,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
     return Column(
       children: [
-        ExcludeSemantics(
-          child: SizedBox(
-            width: 88,
-            height: 78,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                Transform.translate(
-                  offset: const Offset(-7, -3),
-                  child: Transform.rotate(
-                    angle: -0.21,
-                    child: Container(
-                      width: 49,
-                      height: 60,
-                      decoration: ShapeDecoration(
-                        color: Color.lerp(
-                          colors.primarySoft,
-                          colors.primary,
-                          0.32,
-                        ),
-                        shape: context.radii.blockShape(),
-                      ),
-                    ),
-                  ),
-                ),
-                Transform.translate(
-                  offset: const Offset(6, 3),
-                  child: Transform.rotate(
-                    angle: 0.12,
-                    child: Container(
-                      width: 51,
-                      height: 62,
-                      decoration: ShapeDecoration(
-                        color: colors.surface,
-                        shape: context.radii.blockShape(
-                          side: BorderSide(color: colors.lineSoft),
-                        ),
-                        shadows: colors.shadowCard,
-                      ),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            FLucideIcons.sparkles,
-                            size: 24,
-                            color: colors.action,
-                          ),
-                          const SizedBox(height: 8),
-                          SizedBox(
-                            width: 24,
-                            child: Divider(
-                              height: 2,
-                              thickness: 2,
-                              color: colors.line,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
+        compact
+            ? SizedBox(width: 72, height: 64, child: FittedBox(child: mark))
+            : mark,
+        SizedBox(height: compact ? 22 : 18),
         Text(
           title,
           textAlign: TextAlign.center,
           style: TextStyle(
-            fontSize: 26,
+            fontSize: titleSize,
             height: 1.3,
-            letterSpacing: AppText.tracking(26),
+            letterSpacing: AppText.tracking(titleSize),
             fontWeight: FontWeight.w600,
             color: colors.ink,
           ),
         ),
-        const SizedBox(height: 10),
+        SizedBox(height: compact ? 8 : 10),
         Text(
           description,
           textAlign: TextAlign.center,
           style: TextStyle(fontSize: 14, height: 1.55, color: colors.muted),
         ),
+        if (footnote != null) ...[
+          const SizedBox(height: 16),
+          Text(
+            footnote!,
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 12, height: 1.45, color: colors.muted),
+          ),
+        ],
       ],
     );
   }
@@ -877,141 +893,43 @@ class _ErrorView extends StatelessWidget {
 }
 
 class _AiWelcome extends StatelessWidget {
-  const _AiWelcome({required this.onSelected});
-
-  final ValueChanged<String> onSelected;
-
-  static const _suggestions = [
-    (FLucideIcons.calendarDays, '这个月花了多少？'),
-    (FLucideIcons.chartPie, '本月哪类花得最多？'),
-    (FLucideIcons.utensils, '上月餐饮花了多少？'),
-    (FLucideIcons.receiptText, '记一笔午饭 28 元'),
-  ];
+  const _AiWelcome();
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Align(
-      alignment: const Alignment(0, -0.18),
-      child: SingleChildScrollView(
-        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const _AssistantHeading('问问你的账本', '我会先查账单，记账或删除前请你确认。'),
-              SizedBox(height: context.density.space(32)),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final width = constraints.maxWidth;
-                  final single =
-                      (width - 12) / 2 <
-                      28 + MediaQuery.textScalerOf(context).scale(14) * 9;
-                  return Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
-                    children: [
-                      for (final (icon, text) in _suggestions)
-                        SizedBox(
-                          width: single ? width : (width - 12) / 2,
-                          child: _Suggestion(
-                            icon: icon,
-                            text: text,
-                            single: single,
-                            onTap: () => onSelected(text),
-                          ),
-                        ),
-                    ],
-                  );
-                },
-              ),
-              const SizedBox(height: 18),
-              Text(
-                'AI 可能出错，请核对金额和分类',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.4,
-                  color: colors.muted,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewport = constraints.maxHeight;
+        final minHeight = viewport.isFinite
+            ? (viewport - 48).clamp(0.0, double.infinity)
+            : 0.0;
+        return SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.symmetric(horizontal: 40),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: const Center(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: 36),
+                child: _AssistantHeading(
+                  '问问你的账本',
+                  '我会先查账单，记账或删除前请你确认。',
+                  titleSize: 20,
+                  compact: true,
+                  footnote: 'AI 可能出错，请核对金额和分类',
                 ),
               ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _Suggestion extends StatelessWidget {
-  const _Suggestion({
-    required this.icon,
-    required this.text,
-    required this.single,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String text;
-  final bool single;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final label = Text(
-      text,
-      style: TextStyle(
-        fontSize: 14,
-        height: 1.45,
-        color: colors.ink,
-        fontWeight: FontWeight.w500,
-      ),
-    );
-    return Semantics(
-      button: true,
-      child: Material(
-        color: colors.surface,
-        shape: context.radii.cardShape(
-          side: BorderSide(color: colors.lineSoft),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: 14,
-              vertical: context.density.space(17),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(icon, size: 19, color: colors.action),
-                    const SizedBox(width: 12),
-                    if (single) Expanded(child: label) else const Spacer(),
-                    Icon(
-                      FLucideIcons.arrowUpRight,
-                      size: 15,
-                      color: colors.inactive,
-                    ),
-                  ],
-                ),
-                if (!single) ...[const SizedBox(height: 16), label],
-              ],
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
 
 /// 会话列表底部浮层。
 ///
+/// 底色跟 AI 页是同一块画布，只有当前会话浮成一张白卡片。
 /// 只负责展示和回调；删除确认、切换会话、创建会话都由页面状态层处理，
 /// 避免浮层关闭后还在操作已经卸载的 context。
 class _ConversationSheet extends StatefulWidget {
@@ -1089,14 +1007,14 @@ class _ConversationSheetState extends State<_ConversationSheet> {
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.62,
         child: Material(
-          color: colors.surface,
+          color: colors.canvasBase,
           borderRadius: context.radii.sheetTop,
           clipBehavior: Clip.antiAlias,
           child: Column(
             children: [
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               Container(
-                width: 38,
+                width: 36,
                 height: 4,
                 decoration: BoxDecoration(
                   color: colors.line,
@@ -1104,7 +1022,7 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+                padding: const EdgeInsets.fromLTRB(20, 16, 16, 4),
                 child: _selecting
                     ? Row(
                         children: [
@@ -1118,7 +1036,9 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 16,
+                                height: 1.2,
                                 fontWeight: FontWeight.w600,
+                                letterSpacing: AppText.tracking(16),
                                 color: colors.ink,
                               ),
                             ),
@@ -1136,49 +1056,46 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                       )
                     : Row(
                         children: [
-                          const SizedBox(width: 12),
                           Expanded(
                             child: Text(
                               '会话',
                               style: TextStyle(
-                                fontSize: 20,
+                                fontSize: 17,
+                                height: 1.2,
                                 fontWeight: FontWeight.w600,
+                                letterSpacing: AppText.tracking(17),
                                 color: colors.ink,
                               ),
                             ),
                           ),
                           if (_threads.isNotEmpty)
-                            _SheetTextButton(
+                            _QuietChip(
                               label: '选择',
                               onTap: () => setState(() => _selecting = true),
                             ),
                         ],
                       ),
               ),
-              Divider(height: 1, thickness: 1, color: colors.lineSoft),
               Expanded(
                 child: _threads.isEmpty
                     ? Center(
                         child: Text(
                           '还没有会话',
-                          style: TextStyle(color: colors.muted),
+                          style: TextStyle(fontSize: 14, color: colors.muted),
                         ),
                       )
-                    : ListView.separated(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 10,
-                        ),
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
                         itemCount: _threads.length,
-                        separatorBuilder: (context, index) =>
-                            const SizedBox(height: 4),
                         itemBuilder: (context, index) {
                           final thread = _threads[index];
                           final active = thread.id == widget.activeId;
                           final selected = _selected.contains(thread.id);
-                          final highlighted = _selecting ? selected : active;
-                          return InkWell(
-                            borderRadius: context.radii.blockAll,
+                          return _ThreadRow(
+                            thread: thread,
+                            active: active,
+                            selecting: _selecting,
+                            selected: selected,
                             onTap: () {
                               if (_selecting) {
                                 _toggle(thread);
@@ -1195,101 +1112,23 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                                       _selected.add(thread.id);
                                     });
                                   },
-                            child: Ink(
-                              decoration: BoxDecoration(
-                                color: highlighted ? colors.primarySoft : null,
-                                borderRadius: context.radii.blockAll,
-                              ),
-                              padding: EdgeInsets.fromLTRB(
-                                12,
-                                context.density.space(12),
-                                4,
-                                context.density.space(12),
-                              ),
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    _selecting
-                                        ? (selected
-                                              ? FLucideIcons.squareCheck
-                                              : FLucideIcons.square)
-                                        : FLucideIcons.messageSquare,
-                                    size: 20,
-                                    color: highlighted
-                                        ? colors.action
-                                        : colors.muted,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          thread.title,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(
-                                            fontSize: 15,
-                                            fontWeight: active
-                                                ? FontWeight.w600
-                                                : FontWeight.w500,
-                                            color: colors.ink,
-                                          ),
-                                        ),
-                                        if (thread.updatedAt != null) ...[
-                                          const SizedBox(height: 3),
-                                          Text(
-                                            _threadTime(thread.updatedAt!),
-                                            style: TextStyle(
-                                              fontSize: 12,
-                                              color: colors.muted,
-                                            ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                  if (!_selecting && active)
-                                    Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      child: Icon(
-                                        FLucideIcons.check,
-                                        size: 17,
-                                        color: colors.action,
-                                      ),
-                                    ),
-                                  if (!_selecting)
-                                    IconButton(
-                                      onPressed: () => widget.onDelete(thread),
-                                      tooltip: '删除会话',
-                                      visualDensity: VisualDensity.compact,
-                                      icon: Icon(
-                                        FLucideIcons.trash2,
-                                        size: 18,
-                                        color: colors.inactive,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
+                            onDelete: () => widget.onDelete(thread),
                           );
                         },
                       ),
               ),
               if (_selecting)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                   child: SizedBox(
                     width: double.infinity,
                     height: 44,
                     child: FilledButton(
                       style: FilledButton.styleFrom(
                         backgroundColor: colors.danger,
-                        disabledBackgroundColor: colors.line,
+                        disabledBackgroundColor: colors.fill,
                         foregroundColor: colors.onAction,
+                        disabledForegroundColor: colors.inactive,
                         shape: context.radii.blockShape(),
                       ),
                       onPressed: _selected.isEmpty || _busy
@@ -1302,6 +1141,183 @@ class _ConversationSheetState extends State<_ConversationSheet> {
                   ),
                 ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThreadRow extends StatelessWidget {
+  const _ThreadRow({
+    required this.thread,
+    required this.active,
+    required this.selecting,
+    required this.selected,
+    required this.onTap,
+    required this.onLongPress,
+    required this.onDelete,
+  });
+
+  final ChatThread thread;
+  final bool active;
+  final bool selecting;
+  final bool selected;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final lifted = selecting ? selected : active;
+    final time = thread.updatedAt == null
+        ? null
+        : _threadTime(thread.updatedAt!);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Material(
+        color: lifted ? colors.surface : Colors.transparent,
+        shape: context.radii.cardShape(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              selecting ? 12 : 14,
+              context.density.space(11),
+              selecting ? 14 : 4,
+              context.density.space(11),
+            ),
+            child: Row(
+              children: [
+                if (selecting) ...[
+                  _SelectMark(selected: selected),
+                  const SizedBox(width: 12),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        thread.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15,
+                          height: 1.35,
+                          fontWeight: active
+                              ? FontWeight.w600
+                              : FontWeight.w500,
+                          letterSpacing: AppText.tracking(15),
+                          color: colors.ink,
+                        ),
+                      ),
+                      if (time != null || active) ...[
+                        const SizedBox(height: 3),
+                        Text.rich(
+                          TextSpan(
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.35,
+                              color: colors.muted,
+                            ),
+                            children: [
+                              if (time != null) TextSpan(text: time),
+                              if (active) ...[
+                                if (time != null) const TextSpan(text: '  ·  '),
+                                TextSpan(
+                                  text: '当前',
+                                  style: TextStyle(
+                                    color: colors.action,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (!selecting)
+                  IconButton(
+                    onPressed: onDelete,
+                    tooltip: '删除会话',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 36,
+                      height: 36,
+                    ),
+                    icon: Icon(
+                      FLucideIcons.trash2,
+                      size: 16,
+                      color: colors.inactive,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectMark extends StatelessWidget {
+  const _SelectMark({required this.selected});
+
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      width: 20,
+      height: 20,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: selected ? colors.action : Colors.transparent,
+        shape: BoxShape.circle,
+        border: Border.all(
+          color: selected ? colors.action : colors.line,
+          width: 1.5,
+        ),
+      ),
+      child: selected
+          ? Icon(FLucideIcons.check, size: 12, color: colors.onAction)
+          : null,
+    );
+  }
+}
+
+class _QuietChip extends StatelessWidget {
+  const _QuietChip({required this.label, required this.onTap});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: colors.fill,
+      borderRadius: context.radii.blockAll,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w500,
+              color: colors.ink,
+            ),
           ),
         ),
       ),
@@ -1322,13 +1338,13 @@ class _SheetTextButton extends StatelessWidget {
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
         child: Text(
           label,
           style: TextStyle(
-            fontSize: 15.5,
-            fontWeight: FontWeight.w600,
-            color: onTap == null ? colors.inactive : colors.action,
+            fontSize: 14,
+            fontWeight: FontWeight.w500,
+            color: onTap == null ? colors.inactive : colors.ink,
           ),
         ),
       ),

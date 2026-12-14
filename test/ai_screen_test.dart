@@ -14,6 +14,7 @@ import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ai/application/ai_settings.dart';
 import 'package:ligy_tally/features/ai/application/ai_turn_format.dart';
 import 'package:ligy_tally/features/ai/application/ai_approval.dart';
+import 'package:ligy_tally/features/ai/data/ai_chat_store.dart';
 import 'package:ligy_tally/features/ai/data/deepseek_key_store.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_category_confirm_content.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
@@ -261,8 +262,13 @@ void main() {
     expect(find.textContaining('复杂分析'), findsNothing);
   });
 
-  Future<void> pumpConfigured(WidgetTester tester, Size size) async {
+  Future<void> pumpConfigured(
+    WidgetTester tester,
+    Size size, {
+    Future<void> Function()? prepare,
+  }) async {
     SharedPreferences.setMockInitialValues({});
+    if (prepare != null) await prepare();
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -289,11 +295,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('窄屏下建议改为单列，键盘弹起后仍可编辑长草稿及切换模型', (tester) async {
+  testWidgets('窄屏空状态不占满输入区，键盘弹起后仍可编辑长草稿及切换模型', (tester) async {
     await pumpConfigured(tester, const Size(320, 640));
-    final first = tester.getRect(find.text('这个月花了多少？'));
-    final second = tester.getRect(find.text('本月哪类花得最多？'));
-    expect(second.top, greaterThan(first.bottom));
+    expect(find.text('这个月花了多少？'), findsNothing);
+    expect(find.text('本月哪类花得最多？'), findsNothing);
+    expect(find.text('问问你的账本'), findsOneWidget);
     expect(find.byTooltip('切换模型'), findsOneWidget);
     await tester.tap(find.byType(TextField));
     tester.view.viewInsets = const FakeViewPadding(bottom: 285);
@@ -315,11 +321,11 @@ void main() {
     await pumpConfigured(tester, const Size(390, 844));
     expect(find.byTooltip('切换模型'), findsOneWidget);
     expect(find.byTooltip('思考强度'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.text('这个月花了多少？')).dy,
-      tester.getTopLeft(find.text('本月哪类花得最多？')).dy,
-    );
+    expect(find.text('这个月花了多少？'), findsNothing);
     expect(find.text('问问你的账本'), findsOneWidget);
+    final title = tester.widget<Text>(find.text('问问你的账本'));
+    expect(title.style?.fontSize, 20);
+    expect(find.text('AI 可能出错，请核对金额和分类'), findsOneWidget);
     expect(find.byTooltip('会话列表'), findsNothing);
     expect(find.byTooltip('新建会话'), findsOneWidget);
     expect(find.text('新会话'), findsOneWidget);
@@ -353,6 +359,65 @@ void main() {
     expect(find.text('低'), findsOneWidget);
     expect(find.text('高'), findsWidgets);
     expect(find.text('最高'), findsOneWidget);
+  });
+
+  testWidgets('会话列表可以切换、标出当前会话，并进入选择', (tester) async {
+    await pumpConfigured(
+      tester,
+      const Size(390, 844),
+      prepare: () async {
+      final store = PrefsChatThreadStore();
+      await store.save('empty', AiConversation.empty('empty'));
+      await store.save(
+          'food',
+          AiConversation(
+            id: 'food',
+            messages: [
+              AiMessage.text(
+                id: 'food-user',
+                role: AiRole.user,
+                text: '上月餐饮花了多少？',
+                createdAt: DateTime(2026, 11, 2, 18, 53),
+              ),
+            ],
+          ),
+        );
+        await store.writeActiveThreadId('empty');
+      },
+    );
+
+    expect(find.text('问问你的账本'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('切换会话'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('会话'), findsOneWidget);
+    expect(find.text('选择'), findsOneWidget);
+    expect(find.text('新会话'), findsWidgets);
+    expect(find.text('上月餐饮花了多少？'), findsOneWidget);
+    expect(find.textContaining('当前'), findsOneWidget);
+    expect(find.byTooltip('删除会话'), findsNWidgets(2));
+
+    await tester.tap(find.text('上月餐饮花了多少？'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('问问你的账本'), findsNothing);
+    expect(find.text('上月餐饮花了多少？'), findsWidgets);
+
+    await tester.tap(find.byTooltip('切换会话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('选择'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已选择 0'), findsOneWidget);
+    expect(find.text('全选'), findsOneWidget);
+    expect(find.text('取消'), findsOneWidget);
+
+    await tester.tap(find.text('新会话'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已选择 1'), findsOneWidget);
+    expect(find.text('删除 1'), findsOneWidget);
   });
 
   testWidgets('工具显示说明，思考默认收起，回复顶部有用时', (tester) async {
