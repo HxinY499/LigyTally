@@ -17,6 +17,7 @@ import 'ai_context_usage_button.dart';
 import 'ai_message_share.dart';
 import 'ai_turn_body.dart';
 import 'ai_turn_label.dart';
+import 'ai_user_message.dart';
 
 const _zh = AiLocalizations(
   send: '发送',
@@ -301,7 +302,7 @@ class _AiChatPaneState extends State<AiChatPane> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            AiMessageBubble(key: ValueKey(message.id), message: message),
+            AiUserMessage(key: ValueKey(message.id), message: message),
             if (shareable)
               AiMessageShareButton.user(message: message)
             else
