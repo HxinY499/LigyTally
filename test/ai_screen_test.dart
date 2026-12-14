@@ -325,7 +325,8 @@ void main() {
     expect(find.text('问问你的账本'), findsOneWidget);
     final title = tester.widget<Text>(find.text('问问你的账本'));
     expect(title.style?.fontSize, 20);
-    expect(find.text('AI 可能出错，请核对金额和分类'), findsOneWidget);
+    expect(find.text('我会先查账单，记账或删除前请你确认。'), findsNothing);
+    expect(find.text('AI 可能出错，请核对金额和分类'), findsNothing);
     expect(find.byTooltip('会话列表'), findsNothing);
     expect(find.byTooltip('新建会话'), findsOneWidget);
     expect(find.text('新会话'), findsOneWidget);
@@ -361,14 +362,14 @@ void main() {
     expect(find.text('最高'), findsOneWidget);
   });
 
-  testWidgets('会话列表可以切换、标出当前会话，并进入选择', (tester) async {
+  testWidgets('会话列表可以切换、高亮当前会话，并进入选择', (tester) async {
     await pumpConfigured(
       tester,
       const Size(390, 844),
       prepare: () async {
-      final store = PrefsChatThreadStore();
-      await store.save('empty', AiConversation.empty('empty'));
-      await store.save(
+        final store = PrefsChatThreadStore();
+        await store.save('empty', AiConversation.empty('empty'));
+        await store.save(
           'food',
           AiConversation(
             id: 'food',
@@ -395,7 +396,7 @@ void main() {
     expect(find.text('选择'), findsOneWidget);
     expect(find.text('新会话'), findsWidgets);
     expect(find.text('上月餐饮花了多少？'), findsOneWidget);
-    expect(find.textContaining('当前'), findsOneWidget);
+    expect(find.text('当前'), findsNothing);
     expect(find.byTooltip('删除会话'), findsNWidgets(2));
 
     await tester.tap(find.text('上月餐饮花了多少？'));

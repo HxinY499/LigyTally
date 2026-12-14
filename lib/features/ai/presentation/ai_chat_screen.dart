@@ -644,20 +644,18 @@ class _ChatBody extends StatelessWidget {
 /// 新会话和配置引导共用的双页账本标记。
 class _AssistantHeading extends StatelessWidget {
   const _AssistantHeading(
-    this.title,
-    this.description, {
+    this.title, {
+    this.description,
     this.titleSize = 26,
     this.compact = false,
-    this.footnote,
   });
 
   final String title;
-  final String description;
+  final String? description;
   final double titleSize;
 
-  /// 空状态把标记收成印章，标题和说明聚成一组，其余留给空白。
+  /// 空状态把标记收成印章，标题单独落在空白里。
   final bool compact;
-  final String? footnote;
 
   @override
   Widget build(BuildContext context) {
@@ -740,18 +738,12 @@ class _AssistantHeading extends StatelessWidget {
             color: colors.ink,
           ),
         ),
-        SizedBox(height: compact ? 8 : 10),
-        Text(
-          description,
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, height: 1.55, color: colors.muted),
-        ),
-        if (footnote != null) ...[
-          const SizedBox(height: 16),
+        if (description != null) ...[
+          SizedBox(height: compact ? 8 : 10),
           Text(
-            footnote!,
+            description!,
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, height: 1.45, color: colors.muted),
+            style: TextStyle(fontSize: 14, height: 1.55, color: colors.muted),
           ),
         ],
       ],
@@ -778,7 +770,7 @@ class _SetupView extends StatelessWidget {
             children: [
               const _AssistantHeading(
                 '先配置 API Key',
-                '选择一个平台，连接你的 AI 助手。\n你可以用一句话记账，也可以分析收支。',
+                description: '选择一个平台，连接你的 AI 助手。\n你可以用一句话记账，也可以分析收支。',
               ),
               const SizedBox(height: 28),
               Wrap(
@@ -909,16 +901,7 @@ class _AiWelcome extends StatelessWidget {
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: minHeight),
             child: const Center(
-              child: Padding(
-                padding: EdgeInsets.only(bottom: 36),
-                child: _AssistantHeading(
-                  '问问你的账本',
-                  '我会先查账单，记账或删除前请你确认。',
-                  titleSize: 20,
-                  compact: true,
-                  footnote: 'AI 可能出错，请核对金额和分类',
-                ),
-              ),
+              child: _AssistantHeading('问问你的账本', titleSize: 20, compact: true),
             ),
           ),
         );
@@ -1214,28 +1197,14 @@ class _ThreadRow extends StatelessWidget {
                           color: colors.ink,
                         ),
                       ),
-                      if (time != null || active) ...[
+                      if (time != null) ...[
                         const SizedBox(height: 3),
-                        Text.rich(
-                          TextSpan(
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 1.35,
-                              color: colors.muted,
-                            ),
-                            children: [
-                              if (time != null) TextSpan(text: time),
-                              if (active) ...[
-                                if (time != null) const TextSpan(text: '  ·  '),
-                                TextSpan(
-                                  text: '当前',
-                                  style: TextStyle(
-                                    color: colors.action,
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ],
+                        Text(
+                          time,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.35,
+                            color: colors.muted,
                           ),
                         ),
                       ],
