@@ -7,7 +7,7 @@ import 'package:ligy_tally/core/utils/ledger_date.dart';
 ///
 /// 锁三件事：
 /// 1. 连续天数的锚点规则——今天没记从昨天起算，昨天也没记为 0
-/// 2. 总计账天数按记账日去重
+/// 2. 总记账天数按记账日去重
 /// 3. 总笔数全量累计，物理删除后不再计入
 void main() {
   group('ledgerStreakDays 锚点规则', () {

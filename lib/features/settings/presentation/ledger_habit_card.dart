@@ -7,7 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../ledger/application/providers.dart';
 
-/// 设置页顶部的记账习惯块：连续记账 / 总计账天数 / 记账总笔数。
+/// 设置页顶部的记账习惯块：已连续记账 / 总记账天数 / 记账总笔数。
 ///
 /// 它不是设置项：没有图标、不可点击、没有 chevron，也不配分组标题——
 /// 但外壳与设置分组卡共用白底和圆角，靠「一行三列、上小字标签下数字」
@@ -35,9 +35,9 @@ class LedgerHabitCard extends ConsumerWidget {
             final habit = snapshot.data;
             return Row(
               children: [
-                _HabitCell(label: '连续记账', value: habit?.streakDays, unit: '天'),
+                _HabitCell(label: '已连续记账', value: habit?.streakDays, unit: '天'),
                 _HabitCell(
-                  label: '总计账天数',
+                  label: '总记账天数',
                   value: habit?.activeDayCount,
                   unit: '天',
                 ),
