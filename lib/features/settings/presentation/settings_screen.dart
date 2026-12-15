@@ -26,6 +26,7 @@ import 'appearance_screen.dart';
 import 'privacy_screen.dart';
 import 'category_management_screen.dart';
 import 'csv_export_sheet.dart';
+import 'ledger_habit_card.dart';
 import 'settings_widgets.dart';
 import 'storage_screen.dart';
 
@@ -297,6 +298,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           sliver: SliverList.list(
             children: [
+              // 记账习惯不是设置项：不放图标、不可点、不加分组标题，
+              // 只用同一张白卡壳和下面的「偏好」分组保持距离又不像同类。
+              const LedgerHabitCard(),
+              const SizedBox(height: 18),
               const SectionLabel('偏好'),
               SettingsCard(
                 children: [
