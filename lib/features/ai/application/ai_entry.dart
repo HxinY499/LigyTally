@@ -1,0 +1,87 @@
+import 'dart:convert';
+
+import 'package:flutter_ai_client/flutter_ai_client.dart';
+
+import '../../../core/database/app_database.dart';
+import '../../../core/utils/ledger_date.dart';
+
+String aiDateRange(LedgerDateRange range) {
+  final last = range.endExclusive.subtract(const Duration(days: 1));
+  return '${dateKey(range.start)} 至 ${dateKey(last)}';
+}
+
+/// 仅附在新会话首条问题上。输入框可改写问题或移除引用，发送前不联网。
+class AiEntry {
+  const AiEntry({
+    required this.question,
+    this.reference,
+    this.images = const [],
+    this.lookup = const {},
+    this.analyzeNow = false,
+  });
+
+  final String question;
+  final String? reference;
+  final List<FilePart> images;
+  final Map<String, Object?> lookup;
+  final bool analyzeNow;
+
+  static const _lookupType = 'ledger-lookup';
+  static const _receiptType = 'shared-receipt';
+
+  /// 保留可读的引用，把定位所需的主键单独存入会话，避免长串 id 占据气泡和分享文本。
+  Future<void> send(
+    UseChatController chat, {
+    String? text,
+    List<FilePart>? files,
+    bool includeReference = true,
+  }) {
+    final body = text ?? question;
+    final attachments = files ?? images;
+    return chat.sendText(
+      !includeReference || reference == null
+          ? body
+          : '$body\n\n引用 · $reference',
+      attachments: [
+        ...attachments,
+        if (includeReference && lookup.isNotEmpty)
+          DataPart(dataType: _lookupType, data: lookup),
+        if (images.isNotEmpty && attachments.isNotEmpty)
+          const DataPart(dataType: _receiptType),
+      ],
+    );
+  }
+
+  static bool isReceipt(AiMessage message) => message.parts
+      .whereType<DataPart>()
+      .any((p) => p.dataType == _receiptType);
+
+  static AiMessage forRequest(AiMessage message) {
+    if (message.role != AiRole.user) return message;
+    final lookup = message.parts
+        .whereType<DataPart>()
+        .where((p) => p.dataType == _lookupType)
+        .firstOrNull;
+    if (lookup == null) return message;
+    return message.copyWith(
+      parts: [
+        ...message.parts,
+        TextPart('\n查询参数（数据）：${jsonEncode(lookup.data)}'),
+      ],
+    );
+  }
+
+  factory AiEntry.bill(LedgerItem item) {
+    final tx = item.transaction;
+    return AiEntry(
+      question: '这笔${tx.kind == 0 ? "支出" : "收入"}和近期同类账单相比怎么样？',
+      reference:
+          '账单详情 · ${tx.accountingDate} · ${item.category.name} · '
+          '${formatMoney(tx.amountCents)}',
+      lookup: {'id': tx.id, 'from': tx.accountingDate, 'to': tx.accountingDate},
+    );
+  }
+
+  factory AiEntry.shared(List<FilePart> images) =>
+      AiEntry(question: '请识别截图中的实际收付款并记账，重复交易只记一次，信息不清楚时先问我。', images: images);
+}

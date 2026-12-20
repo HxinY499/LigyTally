@@ -1,0 +1,231 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter_ai_client/flutter_ai_client.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ligy_tally/core/database/app_database.dart';
+import 'package:ligy_tally/core/media/image_storage.dart';
+import 'package:ligy_tally/features/ai/application/ai_approval.dart';
+import 'package:ligy_tally/features/ai/application/ai_chat_session.dart';
+import 'package:ligy_tally/features/ai/application/ai_entry.dart';
+import 'package:ligy_tally/features/ai/application/ai_insights.dart';
+import 'package:ligy_tally/features/ai/application/ai_settings.dart';
+import 'package:ligy_tally/features/ledger/application/ledger_service.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('洞察说明贡献最大的同向分类和笔数变化，无对照记录不推断涨跌', () {
+    const food = CategoryDelta(
+      categoryId: 'food',
+      name: '餐饮',
+      iconKey: 'food',
+      currentCents: 30000,
+      comparisonCents: 10000,
+      currentCount: 6,
+      comparisonCount: 2,
+    );
+    const taxi = CategoryDelta(
+      categoryId: 'taxi',
+      name: '交通',
+      iconKey: 'taxi',
+      currentCents: 2000,
+      comparisonCents: 6000,
+      currentCount: 1,
+      comparisonCount: 3,
+    );
+    String? insight(List<CategoryDelta> rows) =>
+        spendingInsight(rows, previousLabel: '较上月同期', grouped: false);
+    expect(insight([]), isNull);
+    expect(
+      insight([food, taxi]),
+      '本期支出较上月同期多花 ¥160.00。「餐饮」增加 ¥200.00，从 2 笔变为 6 笔。',
+    );
+    expect(insight([taxi]), contains('少花 ¥40.00'));
+    expect(
+      insight([
+        const CategoryDelta(
+          categoryId: 'food',
+          name: '餐饮',
+          iconKey: 'food',
+          currentCents: 30000,
+          comparisonCents: 0,
+          currentCount: 6,
+        ),
+      ]),
+      contains('平均每笔¥50.00'),
+    );
+    expect(recentQuestions([]), isEmpty);
+    final questions = recentQuestions([food, taxi]);
+    expect(questions, hasLength(3));
+    expect(questions[1], contains('增加'));
+    expect(questions[2], contains('集中在哪几天'));
+  });
+
+  late AppDatabase database;
+  late LedgerService ledger;
+  late Directory root;
+  late AiChatSession session;
+  late ToolApprovalCoordinator approvals;
+  final when = DateTime(2026, 12, 20, 12);
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({});
+    root = Directory.systemTemp.createTempSync('ligy_entry_');
+    database = AppDatabase.forTesting(NativeDatabase.memory());
+    ledger = LedgerService(database, ImageStorage.atRoot(root.path));
+    approvals = ToolApprovalCoordinator();
+    session = await AiChatSession.create(
+      database: database,
+      ledgerService: ledger,
+      approval: approvals,
+      initial: null,
+      settings: const AiSettings(keys: {AiPlatform.deepseek: 'mock'}),
+    );
+  });
+  tearDown(() async {
+    session.dispose();
+    await database.close();
+    root.deleteSync(recursive: true);
+  });
+
+  Future<String> add(DateTime day) => ledger.save(
+    kind: 0,
+    amountCents: 2800,
+    categoryId: 'expense_food_meals',
+    accountingDate: day,
+    occurredAt: day,
+    note: '午饭',
+    pendingImages: const [],
+    existingImages: const [],
+    removedImageIds: const {},
+  );
+
+  test('推荐问题只看最近 30 天，账单引用经过历史序列化后仍能精确定位', () async {
+    await add(when.subtract(const Duration(days: 30)));
+    expect(await watchRecentQuestions(database, when).first, isEmpty);
+    final id = await add(when);
+    expect(
+      (await watchRecentQuestions(database, when).first).first,
+      contains('餐饮'),
+    );
+    final entry = AiEntry.bill((await database.transactionsByIds([id])).single);
+    final provider = _Reply();
+    session.chat.setProvider(provider);
+    await entry.send(session.chat);
+    final saved = AiConversation.fromJson(
+      session.chat.conversation.toJson(),
+    ).messages.first;
+    expect(saved.text, isNot(contains(id)));
+    expect(AiEntry.forRequest(saved).text, contains(id));
+    expect(provider.firstRequest!.messages.last.text, contains(id));
+  });
+
+  test('真实会话的批量工具通过结构校验并只执行勾选项', () async {
+    final a = await add(when);
+    final b = await add(when);
+    final provider = _Reply(
+      tool: 'update_transactions',
+      args: {
+        'desc': '调整两笔分类',
+        'items': [
+          {'id': a, 'categoryId': 'expense_food'},
+          {'id': b, 'categoryId': 'expense_food'},
+        ],
+      },
+    );
+    session.chat.setProvider(provider);
+    var count = 0;
+    approvals.handler = (request) async {
+      count++;
+      return ToolApprovalDecision.approved([request.bills.last]);
+    };
+    await session.chat.sendText('重新分类');
+    expect(session.chat.error, isNull);
+    expect(count, 1);
+    expect(
+      (await database.transactionsByIds([a])).single.category.id,
+      'expense_food_meals',
+    );
+    expect(
+      (await database.transactionsByIds([b])).single.category.id,
+      'expense_food',
+    );
+  });
+
+  test('分享截图发送附件，识别只可提议新增，用户取消后没有写入', () async {
+    final provider = _Reply(
+      tool: 'save_transactions',
+      args: {
+        'desc': '识别截图',
+        'items': [
+          {
+            'kind': 'expense',
+            'categoryId': 'expense_food',
+            'accountingDate': '2026-12-20',
+            'amountCents': 2800,
+          },
+        ],
+      },
+    );
+    session.chat.setProvider(provider);
+    var count = 0;
+    approvals.handler = (request) async {
+      count++;
+      return const ToolApprovalDecision.cancelled();
+    };
+    final entry = AiEntry.shared([
+      FilePart(mediaType: 'image/jpeg', bytes: Uint8List.fromList([1, 2, 3])),
+    ]);
+    await entry.send(session.chat);
+    expect(count, 1);
+    expect(
+      provider.firstRequest!.messages.last.parts.whereType<FilePart>(),
+      hasLength(1),
+    );
+    expect(await database.transactionsIn(), isEmpty);
+    final id = await add(when);
+    session.chat.setProvider(
+      _Reply(
+        tool: 'delete_transactions',
+        args: {
+          'desc': '删除',
+          'ids': [id],
+        },
+      ),
+    );
+    await entry.send(session.chat);
+    expect(count, 1);
+    expect(await database.transactionsIn(), hasLength(1));
+  });
+}
+
+class _Reply implements LlmProvider {
+  _Reply({this.tool, this.args = const {}});
+  final String? tool;
+  final Map<String, Object?> args;
+  AiConversation? firstRequest;
+  int index = 0;
+  @override
+  Stream<AiStreamEvent> send(
+    AiConversation conversation, {
+    List<ToolDefinition>? tools,
+    AiRequestOptions? options,
+  }) async* {
+    firstRequest ??= conversation;
+    final id = 'reply-${conversation.messages.length}-${++index}';
+    yield MessageStarted(messageId: id, role: AiRole.assistant);
+    if (index == 1 && tool != null) {
+      yield ToolCallStarted(messageId: id, toolCallId: id, toolName: tool!);
+      yield ToolCallDelta(toolCallId: id, argumentsDelta: jsonEncode(args));
+      yield ToolCallReady(toolCallId: id);
+      yield MessageFinished(messageId: id, reason: FinishReason.toolCalls);
+    } else {
+      yield TextDelta(messageId: id, delta: '已处理');
+      yield MessageFinished(messageId: id, reason: FinishReason.stop);
+    }
+  }
+}

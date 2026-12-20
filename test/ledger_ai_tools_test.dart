@@ -36,6 +36,123 @@ void main() {
     mediaRoot.deleteSync(recursive: true);
   });
 
+  test('分页跨过 50 笔上限，同金额同时间也不会重复，合计与精确定位正确', () async {
+    final ids = <String>{};
+    for (var i = 0; i < 53; i++) {
+      ids.add(await _saveFood(tools));
+    }
+    final args = {
+      'from': '2026-10-01',
+      'to': '2026-10-31',
+      'query': '餐饮 午饭',
+      'limit': 50,
+      'sortBy': 'amount_asc',
+    };
+    final first = await tools.searchTransactions(args);
+    expect(first['hasMore'], isTrue);
+    expect(first['nextOffset'], 50);
+    final last = await tools.searchTransactions({
+      ...args,
+      'offset': first['nextOffset'],
+    });
+    expect(last['hasMore'], isFalse);
+    expect(last['returned'], 3);
+    expect(last['totalMatches'], 53);
+    expect(last['matchedExpenseCents'], 53 * 2800);
+    final found = {
+      for (final page in [first, last])
+        for (final tx in page['transactions'] as List) (tx as Map)['id'],
+    };
+    expect(found, ids);
+    expect(
+      (await tools.searchTransactions({
+        ...args,
+        'id': ids.first,
+      }))['totalMatches'],
+      1,
+    );
+    expect(
+      (await tools.searchTransactions({
+        ...args,
+        'excludedCategoryIds': ['expense_food'],
+      }))['totalMatches'],
+      0,
+    );
+    await expectLater(
+      tools.searchTransactions({...args, 'offset': -1}),
+      throwsArgumentError,
+    );
+  });
+
+  test('批量重新分类和改备注可微调、取消勾选，校验失败时整批回滚', () async {
+    final a = await _saveFood(tools);
+    final b = await _saveFood(tools);
+    final c = await _saveFood(tools);
+    final request = (await tools.describe(
+      ToolCallPart(
+        toolCallId: 'edits',
+        toolName: 'update_transactions',
+        args: {
+          'items': [
+            {'id': a, 'categoryId': 'expense_food'},
+            {'id': b, 'note': '跳过'},
+            {'id': c, 'note': '新备注'},
+          ],
+        },
+      ),
+    ))!;
+    expect(request.originalItems, hasLength(3));
+    expect(request.bills.first.sourceKey, a);
+    await expectLater(
+      tools.commitUpdatedBills(request, [
+        request.bills.first,
+        request.bills.last.copyWith(categoryId: 'unknown'),
+      ]),
+      throwsArgumentError,
+    );
+    expect(
+      (await database.transactionsByIds([a])).single.category.id,
+      'expense_food_meals',
+    );
+    final result = await tools.commitUpdatedBills(request, [
+      request.bills.first,
+      request.bills.last.copyWith(note: '微调后'),
+    ]);
+    expect(result['updatedCount'], 2);
+    expect(result['skippedByUserCount'], 1);
+    expect(
+      (await database.transactionsByIds([a])).single.category.id,
+      'expense_food',
+    );
+    expect(
+      (await database.transactionsByIds([b])).single.transaction.note,
+      '午饭',
+    );
+    expect(
+      (await database.transactionsByIds([c])).single.transaction.note,
+      '微调后',
+    );
+    await expectLater(
+      tools.commitUpdatedBills(request, request.bills),
+      throwsStateError,
+    );
+    await expectLater(
+      tools.describe(
+        ToolCallPart(
+          toolCallId: 'duplicate',
+          toolName: 'update_transactions',
+          args: {
+            'items': [
+              {'id': b, 'note': 'a'},
+              {'id': b, 'note': 'b'},
+            ],
+          },
+        ),
+      ),
+      throwsArgumentError,
+    );
+  });
+
   test('汇总、二级分类下钻与统计排除口径一致', () async {
     await _saveFood(tools);
     // 同一一级分类下再记一笔直接挂在「餐饮」根分类上的账单，验证「未细分」归集

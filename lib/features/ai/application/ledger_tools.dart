@@ -37,6 +37,7 @@ class LedgerToolService {
       _updateTool()
           .withExecutor((args) => updateTransaction(args))
           .withUserDesc(),
+      _batchUpdateTool().withUserDesc(),
       _deleteTool()
           .withExecutor((args) => deleteTransactions(args))
           .withUserDesc(),
@@ -194,12 +195,19 @@ class LedgerToolService {
     name: 'search_transactions',
     description:
         '按日期范围、关键词（匹配备注/分类名/地点）、收支类型、分类、金额区间或排序方式查账单明细。'
-        '修改和删除前必须先调用本工具拿到确切 id。最多返回 50 条，返回结果包含全部匹配项的合计金额。',
+        '修改和删除前必须先调用本工具拿到确切 id。每页最多 50 条，合计覆盖所有匹配项。hasMore 为 true 时保持筛选、排序和 limit 不变，用 nextOffset 继续翻页。',
     parametersSchema: const {
       'type': 'object',
       'properties': {
         'from': {'type': 'string', 'description': '开始日期 YYYY-MM-DD，含'},
         'to': {'type': 'string', 'description': '结束日期 YYYY-MM-DD，含'},
+        ..._exclusionProps,
+        'id': {'type': 'string', 'description': '从详情页提问时可精确定位账单'},
+        'offset': {
+          'type': 'integer',
+          'minimum': 0,
+          'description': '跳过的记录数，第一页为 0，后续用 nextOffset',
+        },
         'kind': {
           'type': 'string',
           'enum': ['expense', 'income', 'all'],
@@ -337,6 +345,29 @@ class LedgerToolService {
       'additionalProperties': false,
     },
     execute: null,
+  );
+
+  static ToolSpec _batchUpdateTool() => ToolSpec(
+    name: 'update_transactions',
+    description:
+        '批量修改或重新分类 1～50 笔账单。先搜索取得准确 id，每笔只传要改的字段。'
+        '统一改分类时每项传 id 和目标 categoryId。改收支类型须同时传匹配的分类。金额单位分。'
+        '用户会逐笔核对、微调或取消勾选，以执行结果为准。',
+    parametersSchema: {
+      'type': 'object',
+      'properties': {
+        'items': {
+          'type': 'array',
+          'minItems': 1,
+          'maxItems': 50,
+          'items': _updateTool().parametersSchema,
+        },
+      },
+      'required': ['items'],
+      'additionalProperties': false,
+    },
+    // 会话走 describe → 人工确认 → commitUpdatedBills，不提供绕过确认的直接写入。
+    execute: (_) async => throw StateError('需要先确认批量修改'),
   );
 
   static ToolSpec _deleteTool() => ToolSpec(
@@ -520,6 +551,8 @@ class LedgerToolService {
           toolCallId: call.toolCallId,
         );
         return buildSaveApprovalRequest(bills, toolName: call.toolName);
+      case 'update_transactions':
+        return _describeBatchUpdate(call.args);
       case 'update_transaction':
         final update = await _readUpdate(call.args);
         if (update.changes.isEmpty) return null;
@@ -529,16 +562,7 @@ class LedgerToolService {
           confirmLabel: '确认修改',
           title: '修改这笔',
           originalItem: update.item,
-          bill: ToolApprovalBill(
-            kind: update.kind,
-            amountCents: update.amountCents,
-            categoryId: update.category.id,
-            categoryName: update.category.name,
-            categoryIconKey: update.category.iconKey,
-            accountingDate: update.accountingDate,
-            occurredAt: update.occurredAt,
-            note: update.note,
-          ),
+          bill: update.bill,
           changes: update.changes,
           footnote: kept.isEmpty ? null : kept,
           message:
@@ -911,90 +935,42 @@ class LedgerToolService {
       50,
     );
 
-    final categoriesById = queryTokens.isEmpty
-        ? const <String, CategoryEntry>{}
-        : {for (final c in await database.exportCategories()) c.id: c};
-
-    final all = await database.transactionsIn(range);
-    final filtered = all.where((item) {
-      final tx = item.transaction;
-      if (wantedKind != null && tx.kind != wantedKind) {
-        return false;
-      }
-      if (categoryId != null &&
-          categoryId.isNotEmpty &&
-          item.category.id != categoryId &&
-          item.category.parentId != categoryId) {
-        return false;
-      }
-      if (amountCents != null && tx.amountCents != amountCents) {
-        return false;
-      }
-      if (minAmountCents != null && tx.amountCents < minAmountCents) {
-        return false;
-      }
-      if (maxAmountCents != null && tx.amountCents > maxAmountCents) {
-        return false;
-      }
-      if (queryTokens.isNotEmpty) {
-        final parentName = item.category.parentId == null
-            ? ''
-            : (categoriesById[item.category.parentId!]?.name ?? '');
-        final location = tx.locationName ?? '';
-        final haystack =
-            '${tx.note}\n${item.category.name}\n$parentName\n$location'
-                .toLowerCase();
-        if (!queryTokens.every(haystack.contains)) return false;
-      }
-      return true;
-    }).toList();
-
-    filtered.sort((a, b) {
-      switch (sortBy) {
-        case 'time_asc':
-          return a.transaction.occurredAt.compareTo(b.transaction.occurredAt);
-        case 'amount_desc':
-          final cmp = b.transaction.amountCents.compareTo(
-            a.transaction.amountCents,
-          );
-          return cmp != 0
-              ? cmp
-              : b.transaction.occurredAt.compareTo(a.transaction.occurredAt);
-        case 'amount_asc':
-          final cmp = a.transaction.amountCents.compareTo(
-            b.transaction.amountCents,
-          );
-          return cmp != 0
-              ? cmp
-              : b.transaction.occurredAt.compareTo(a.transaction.occurredAt);
-        case 'time_desc':
-        default:
-          return b.transaction.occurredAt.compareTo(a.transaction.occurredAt);
-      }
-    });
-
-    var matchedExpenseCents = 0;
-    var matchedIncomeCents = 0;
-    for (final item in filtered) {
-      if (item.transaction.kind == 0) {
-        matchedExpenseCents += item.transaction.amountCents;
-      } else {
-        matchedIncomeCents += item.transaction.amountCents;
-      }
-    }
-
-    final visible = filtered.take(limit).toList();
+    final offset = _optionalInt(args, 'offset') ?? 0;
+    if (offset < 0) throw ArgumentError('offset 不能为负数');
+    final exclusion = await _resolveExclusion(args);
+    final page = await database.searchTransactionPage(
+      range: range,
+      offset: offset,
+      limit: limit,
+      sortBy: sortBy,
+      tokens: queryTokens,
+      excludedCategoryIds: exclusion.ids,
+      id: _optionalString(args, 'id')?.trim(),
+      kind: wantedKind,
+      categoryId: categoryId,
+      amount: amountCents,
+      minAmount: minAmountCents,
+      maxAmount: maxAmountCents,
+    );
+    final visible = page.items;
+    final next = offset + visible.length;
+    final hasMore = next < page.count;
     return {
       'from': dateKey(range.start),
       'to': dateKey(range.endExclusive.subtract(const Duration(days: 1))),
       'kind': kind,
       'sortBy': sortBy,
       'currency': 'CNY',
-      'totalMatches': filtered.length,
-      'matchedExpenseCents': matchedExpenseCents,
-      'matchedIncomeCents': matchedIncomeCents,
+      'scope': exclusion.scope,
+      'totalMatches': page.count,
+      'matchedExpenseCents': page.expense,
+      'matchedIncomeCents': page.income,
       'returned': visible.length,
-      'truncated': filtered.length > visible.length,
+      'limit': limit,
+      'offset': offset,
+      'hasMore': hasMore,
+      if (hasMore) 'nextOffset': next,
+      'truncated': hasMore,
       'transactions': [
         for (final item in visible)
           {
@@ -1187,6 +1163,100 @@ class LedgerToolService {
     };
   }
 
+  Future<ToolApprovalRequest> _describeBatchUpdate(
+    Map<String, Object?> args,
+  ) async {
+    final raw = args['items'];
+    if (raw is! List || raw.isEmpty || raw.length > 50) {
+      throw ArgumentError('一次可修改 1～50 笔账单');
+    }
+    final patches = <String, Map<String, Object?>>{};
+    for (final entry in raw) {
+      if (entry is! Map) throw ArgumentError('每笔修改需要账单 id 和要改的字段');
+      final patch = entry.cast<String, Object?>();
+      final id = _requiredString(patch, 'id');
+      if (patches.containsKey(id)) throw ArgumentError('同一笔账单不能重复修改');
+      patches[id] = patch;
+    }
+    final originals = {
+      for (final item in await database.transactionsByIds(patches.keys))
+        item.transaction.id: item,
+    };
+    if (originals.length != patches.length) throw StateError('部分账单已不存在，请重新查询');
+    final bills = <ToolApprovalBill>[];
+    final categories = await database.exportCategories();
+    for (final entry in patches.entries) {
+      final update = await _readUpdate(
+        entry.value,
+        original: originals[entry.key],
+        categories: categories,
+      );
+      if (update.changes.isNotEmpty) {
+        bills.add(update.bill.copyWith(sourceKey: entry.key));
+      }
+    }
+    if (bills.isEmpty) throw ArgumentError('所选账单均无需修改');
+    final single = bills.length == 1;
+    return ToolApprovalRequest(
+      toolName: 'update_transactions',
+      title: single ? '修改这笔' : '批量修改',
+      message: '修改 ${bills.length} 笔账单，图片和位置保留。',
+      confirmLabel: single ? '确认修改' : '确认修改 ${bills.length} 笔',
+      originalItem: single ? originals[bills.single.sourceKey] : null,
+      originalItems: originals,
+      bills: bills,
+      footnote: '图片和位置保留',
+    );
+  }
+
+  /// 重新核对快照后整批提交。任一项过期或无效时，所有修改一起回滚。
+  Future<Map<String, Object?>> commitUpdatedBills(
+    ToolApprovalRequest request,
+    List<ToolApprovalBill> confirmed,
+  ) => database.transaction(() async {
+    final proposed = {for (final bill in request.bills) bill.sourceKey: bill};
+    final ids = confirmed
+        .map((bill) => bill.sourceKey)
+        .whereType<String>()
+        .toSet();
+    if (ids.isEmpty ||
+        ids.length != confirmed.length ||
+        !ids.every(proposed.containsKey)) {
+      throw ArgumentError('确认的账单与预览不符');
+    }
+    final current = await database.transactionsByIds(ids);
+    if (current.length != ids.length ||
+        current.any(
+          (item) =>
+              request.originalItems[item.transaction.id]?.transaction !=
+              item.transaction,
+        )) {
+      throw StateError('部分账单已变化，未保存修改，请重新查询');
+    }
+    final results = <Map<String, Object?>>[];
+    final categories = await database.exportCategories();
+    final images = await database.imagesGroupedFor(ids.toList());
+    for (final bill in confirmed) {
+      results.add(
+        await commitUpdatedBill(
+          item: request.originalItems[bill.sourceKey]!,
+          confirmed: bill,
+          proposed: proposed[bill.sourceKey]!,
+          categories: categories,
+          existingImages: images[bill.sourceKey] ?? const [],
+        ),
+      );
+    }
+    return {
+      'ok': true,
+      'requestedCount': request.originalItems.length,
+      'unchangedCount': request.originalItems.length - request.bills.length,
+      'skippedByUserCount': request.bills.length - confirmed.length,
+      'updatedCount': results.where((row) => row['changed'] == true).length,
+      'transactions': results,
+    };
+  });
+
   Future<Map<String, Object?>> updateTransaction(
     Map<String, Object?> args,
   ) async {
@@ -1203,16 +1273,7 @@ class LedgerToolService {
         modifiedByUser: false,
       );
     }
-    final proposed = ToolApprovalBill(
-      kind: update.kind,
-      amountCents: update.amountCents,
-      categoryId: update.category.id,
-      categoryName: update.category.name,
-      categoryIconKey: update.category.iconKey,
-      accountingDate: update.accountingDate,
-      occurredAt: update.occurredAt,
-      note: update.note,
-    );
+    final proposed = update.bill;
     return commitUpdatedBill(
       item: update.item,
       confirmed: proposed,
@@ -1225,6 +1286,8 @@ class LedgerToolService {
     required LedgerItem item,
     required ToolApprovalBill confirmed,
     required ToolApprovalBill proposed,
+    List<CategoryEntry>? categories,
+    List<TransactionImageEntry>? existingImages,
   }) async {
     if (confirmed.amountCents <= 0 || confirmed.amountCents > 100000000) {
       throw ArgumentError('金额不合法');
@@ -1233,7 +1296,11 @@ class LedgerToolService {
     if (note.length > 200) {
       throw ArgumentError('备注不能超过 200 字');
     }
-    final category = await _findCategory(confirmed.categoryId, confirmed.kind);
+    final category = _matchCategoryIn(
+      categories ?? await database.exportCategories(),
+      confirmed.categoryId,
+      confirmed.kind,
+    );
     final tx = item.transaction;
     final previousOccurred = DateTime.fromMillisecondsSinceEpoch(tx.occurredAt);
     final baseClock = confirmed.occurredAt ?? previousOccurred;
@@ -1244,6 +1311,8 @@ class LedgerToolService {
       baseClock.hour,
       baseClock.minute,
       baseClock.second,
+      baseClock.millisecond,
+      baseClock.microsecond,
     );
     final normalized = confirmed.copyWith(
       categoryName: category.name,
@@ -1266,7 +1335,7 @@ class LedgerToolService {
       );
     }
 
-    final images = await database.imagesFor(tx.id);
+    final images = existingImages ?? await database.imagesFor(tx.id);
     await ledgerService.save(
       existing: item,
       kind: confirmed.kind,
@@ -2172,13 +2241,15 @@ class LedgerToolService {
     );
   }
 
-  Future<_TxnUpdate> _readUpdate(Map<String, Object?> args) async {
+  Future<_TxnUpdate> _readUpdate(
+    Map<String, Object?> args, {
+    LedgerItem? original,
+    List<CategoryEntry>? categories,
+  }) async {
     final id = _requiredString(args, 'id');
-    final items = await database.transactionsByIds([id]);
-    if (items.length != 1) {
-      throw StateError('找不到这笔账单，请重新搜索确认');
-    }
-    final item = items.single;
+    final item =
+        original ?? (await database.transactionsByIds([id])).firstOrNull;
+    if (item == null) throw StateError('找不到这笔账单，请重新搜索确认');
     final tx = item.transaction;
     const patchKeys = [
       'kind',
@@ -2208,7 +2279,11 @@ class LedgerToolService {
     }
 
     final category = args.containsKey('categoryId')
-        ? await _findCategory(_requiredString(args, 'categoryId'), kind)
+        ? _matchCategoryIn(
+            categories ?? await database.exportCategories(),
+            _requiredString(args, 'categoryId'),
+            kind,
+          )
         : item.category;
     final previousOccurred = DateTime.fromMillisecondsSinceEpoch(tx.occurredAt);
     final accountingDate = args.containsKey('accountingDate')
@@ -2362,11 +2437,6 @@ class LedgerToolService {
     return items;
   }
 
-  Future<CategoryEntry> _findCategory(String id, int kind) async {
-    final categories = await database.exportCategories();
-    return _matchCategoryIn(categories, id, kind);
-  }
-
   CategoryEntry _matchCategoryIn(
     List<CategoryEntry> categories,
     String id,
@@ -2513,6 +2583,17 @@ class _TxnUpdate {
   final DateTime occurredAt;
   final String note;
   final List<ToolApprovalChange> changes;
+
+  ToolApprovalBill get bill => ToolApprovalBill(
+    kind: kind,
+    amountCents: amountCents,
+    categoryId: category.id,
+    categoryName: category.name,
+    categoryIconKey: category.iconKey,
+    accountingDate: accountingDate,
+    occurredAt: occurredAt,
+    note: note,
+  );
 }
 
 /// 待创建的一个一级或二级分类节点（一级分类可携带 [children]）。

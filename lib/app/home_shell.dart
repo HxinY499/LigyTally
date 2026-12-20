@@ -1,15 +1,19 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../core/appearance/appearance.dart';
 import '../core/preferences/quick_tally_mode.dart';
 import '../core/summary/summary_notification_sync.dart';
 import '../core/theme/app_motion.dart';
 import '../core/theme/app_theme.dart';
+import '../features/ai/application/ai_entry.dart';
+import '../features/ai/presentation/ai_chat_images.dart';
 import '../features/ai/presentation/ai_chat_screen.dart';
 import '../features/ledger/application/providers.dart';
 import '../features/ledger/presentation/calendar_screen.dart';
@@ -18,6 +22,7 @@ import '../features/ledger/presentation/template_sheet.dart';
 import '../features/ledger/presentation/transaction_editor.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/statistics/presentation/statistics_screen.dart';
+import '../shared/widgets/app_widgets.dart';
 
 /// 四个主页面 + 贴底固定导航栏。
 ///
@@ -40,6 +45,78 @@ class _HomeShellState extends ConsumerState<HomeShell>
   final PageController _controller = PageController();
   int _index = 0;
 
+  static const _shares = MethodChannel('com.ligy.ligy_tally/image_shares');
+  bool _takingShare = false;
+  bool _sharePending = false;
+
+  Future<void> _start() async {
+    _shares.setMethodCallHandler((call) async {
+      if (call.method == 'available') await _takeShares();
+    });
+    final shared = await _takeShares();
+    if (mounted && !shared) await _openLaunchPageIfNeeded();
+  }
+
+  /// 冷启动优先处理分享；运行中收到的新分享也只消费一次。
+  Future<bool> _takeShares() async {
+    if (_takingShare) {
+      _sharePending = true;
+      return true;
+    }
+    _takingShare = true;
+    var handled = false;
+    try {
+      do {
+        _sharePending = false;
+        final paths = await _shares.invokeListMethod<String>('take');
+        if (paths == null) continue;
+        handled = true;
+        _sharePending = true;
+        try {
+          if (!mounted) return true;
+          final images = await prepareChatImages(
+            context,
+            paths.map(XFile.new).toList(),
+          );
+          if (!mounted || images.length != paths.length || images.isEmpty) {
+            continue;
+          }
+          unawaited(
+            Navigator.of(context).push<void>(
+              MaterialPageRoute(
+                builder: (_) => AiChatScreen(entry: AiEntry.shared(images)),
+              ),
+            ),
+          );
+        } finally {
+          for (final path in paths) {
+            try {
+              await File(path).delete();
+            } on FileSystemException {
+              // 系统可能已清除缓存。
+            }
+          }
+        }
+      } while (mounted && _sharePending);
+    } on MissingPluginException {
+      // 非 Android 环境没有系统分享入口。
+    } on Object catch (error) {
+      handled = true;
+      if (mounted) {
+        showAppToast(
+          context,
+          level: AppToastLevel.error,
+          message: error is PlatformException
+              ? error.message ?? '无法读取图片'
+              : '图片处理失败，请重新分享',
+        );
+      }
+    } finally {
+      _takingShare = false;
+    }
+    return handled;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -48,7 +125,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     // 只在本次挂载走一次，设置里改选项不会立刻弹页。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      unawaited(_openLaunchPageIfNeeded());
+      unawaited(_start());
       unawaited(ref.read(summaryNotificationSyncProvider).start());
     });
   }
@@ -77,6 +154,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
 
   @override
   void dispose() {
+    _shares.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
     super.dispose();

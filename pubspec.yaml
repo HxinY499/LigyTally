@@ -108,6 +108,7 @@ flutter:
     - assets/branding/app-icon-light.png
     - assets/branding/app-icon-tint.png
     - assets/branding/ligytally-mark.png
+    - assets/branding/zhima/
 
   # To add assets to your application, add an assets section, like this:
   # assets:

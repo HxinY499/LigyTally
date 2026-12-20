@@ -11,6 +11,7 @@ import 'package:ligy_tally/core/appearance/appearance.dart';
 import 'package:ligy_tally/core/database/app_database.dart';
 import 'package:ligy_tally/core/media/image_storage.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
+import 'package:ligy_tally/features/ai/application/ai_entry.dart';
 import 'package:ligy_tally/features/ai/application/ai_settings.dart';
 import 'package:ligy_tally/features/ai/application/ai_turn_format.dart';
 import 'package:ligy_tally/features/ai/application/ai_approval.dart';
@@ -79,8 +80,10 @@ Widget _host(Widget home) {
       GlobalCupertinoLocalizations.delegate,
     ],
     theme: buildMaterialTheme(Brightness.light, config),
-    builder: (context, child) =>
-        FTheme(data: foruiThemeFor(Brightness.light, config), child: child!),
+    builder: (context, child) => FTheme(
+      data: foruiThemeFor(Brightness.light, config),
+      child: FToaster(child: child!),
+    ),
     home: home,
   );
 }
@@ -97,6 +100,49 @@ Widget _chatHost(UseChatController controller) {
 }
 
 void main() {
+  testWidgets('问问 AI 可改写问题，筛选条件只附加在第一轮', (tester) async {
+    final controller = UseChatController(provider: _ScriptProvider());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        Scaffold(
+          body: AiChatPane(
+            controller: controller,
+            entry: const AiEntry(
+              question: '看一下',
+              reference: '统计页 · 2026-10-01 至 2026-10-31',
+              lookup: {'categoryId': 'expense_food'},
+            ),
+            empty: const Text('看推荐'),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('看推荐'), findsNothing);
+    expect(controller.messages, isEmpty);
+    await tester.enterText(find.byType(TextField), '哪些账单多花了钱？');
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(controller.messages.first.text, contains('哪些账单多花了钱？'));
+    expect(controller.messages.first.text, contains('2026-10-01 至 2026-10-31'));
+    expect(find.byTooltip('移除引用'), findsNothing);
+    expect(find.text('ledger-lookup'), findsNothing);
+    expect(controller.messages.first.text, isNot(contains('expense_food')));
+    expect(
+      AiEntry.forRequest(controller.messages.first).text,
+      contains('expense_food'),
+    );
+    await tester.enterText(find.byType(TextField), '还有吗');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(
+      controller.messages.where((m) => m.role == AiRole.user).last.text,
+      '还有吗',
+    );
+  });
+
   testWidgets('没有 Key 时 AI 页面显示配置引导，而不是崩溃或空白', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(390, 844);
@@ -240,16 +286,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('AI 助手设置'), findsWidgets);
-    expect(find.text('申请 Key'), findsNWidgets(3));
-    expect(find.text('DeepSeek'), findsWidgets);
-    expect(find.text('智谱'), findsWidgets);
-    expect(find.text('Kimi'), findsWidgets);
-    await tester.drag(
-      find.byType(CustomScrollView).first,
-      const Offset(0, -900),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('配好 Key 后，对应平台的模型会出现在这里。'), findsOneWidget);
+    expect(find.text('配置'), findsNWidgets(3));
+    expect(find.text('连接 AI 助手'), findsOneWidget);
+    expect(find.text('DeepSeek'), findsOneWidget);
+    expect(find.text('智谱'), findsOneWidget);
+    expect(find.text('Kimi'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.text('当前模型'), findsNothing);
     expect(find.text('deepseek-flash'), findsNothing);
     expect(find.text('glm-5.3'), findsNothing);
     expect(find.text('kimi-k3.1-pro'), findsNothing);
@@ -259,6 +302,140 @@ void main() {
     expect(find.text('最高'), findsOneWidget);
     expect(find.textContaining('日常查账'), findsNothing);
     expect(find.textContaining('复杂分析'), findsNothing);
+
+    for (final platform in kAiPlatforms) {
+      await tester.tap(find.text(platform.label));
+      await tester.pumpAndSettle();
+      expect(find.text('申请 Key'), findsOneWidget);
+      expect(find.text('测试连接'), findsOneWidget);
+      expect(find.text('清除 Key'), findsNothing);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).obscureText,
+        isTrue,
+      );
+      expect(
+        tester.widget<AppButton>(find.widgetWithText(AppButton, '保存')).onPress,
+        isNull,
+      );
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('AI 设置切换模型、思考强度和自动识别，密钥始终脱敏', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(360, 780);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer(
+      overrides: [
+        deepSeekKeyStoreProvider.overrideWithValue(_ConfiguredKeyStore()),
+      ],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _host(const AiSettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    AiSettings settings() => container.read(aiSettingsProvider).requireValue;
+    expect(find.text('test…-key'), findsOneWidget);
+    expect(find.text('test-deepseek-key'), findsNothing);
+    expect(find.text('支持文字和图片'), findsOneWidget);
+    expect(find.text('deepseek-v4-pro'), findsNothing);
+    await tester.tap(find.text('切换'));
+    await tester.pumpAndSettle();
+    expect(find.text('支持图片'), findsOneWidget);
+    expect(find.text('仅支持文字'), findsOneWidget);
+    expect(find.text('glm-5.3'), findsNothing);
+    await tester.tap(find.text('deepseek-v4-pro'));
+    await tester.pumpAndSettle();
+    expect(settings().model, 'deepseek-v4-pro');
+    expect(find.text('仅支持文字'), findsOneWidget);
+    expect(find.textContaining('切换到支持图片的模型'), findsOneWidget);
+    await tester.tap(find.text('低'));
+    await tester.pumpAndSettle();
+    expect(settings().reasoning, AiReasoningEffort.low);
+    await tester.tap(find.byType(AppSwitch));
+    await tester.pumpAndSettle();
+    expect(settings().autoRecognizeShares, isTrue);
+    await tester.tap(find.text('管理'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      isEmpty,
+    );
+    expect(find.text('test-deepseek-key'), findsNothing);
+    expect(find.text('清除 Key'), findsOneWidget);
+    expect(
+      tester.widget<AppButton>(find.widgetWithText(AppButton, '测试连接')).onPress,
+      isNotNull,
+    );
+    expect(
+      tester
+          .widget<AppButton>(find.widgetWithText(AppButton, '更新 Key'))
+          .onPress,
+      isNull,
+    );
+  });
+
+  testWidgets('小屏弹出键盘后可保存和更换 Key，清除前需要确认', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer(
+      overrides: [deepSeekKeyStoreProvider.overrideWithValue(_EmptyKeyStore())],
+    );
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: _host(const AiSettingsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    AiSettings settings() => container.read(aiSettingsProvider).requireValue;
+    Future<void> tap(String label) async {
+      final target = find.text(label).last;
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('智谱');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '  demo-first-1234  ');
+    await tester.pumpAndSettle();
+    expect(find.text('保存').hitTestable(), findsOneWidget);
+    await tap('保存');
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(settings().keyFor(AiPlatform.glm), 'demo-first-1234');
+    expect(find.text('demo…1234'), findsOneWidget);
+    expect(find.text('glm-5.3'), findsOneWidget);
+    expect(find.textContaining('仍按「低」处理'), findsOneWidget);
+    await tap('管理');
+    await tester.enterText(find.byType(TextField), 'demo-new-5678');
+    await tester.pumpAndSettle();
+    await tap('更新 Key');
+    expect(settings().keyFor(AiPlatform.glm), 'demo-new-5678');
+    expect(find.text('demo…5678'), findsOneWidget);
+    await tap('管理');
+    await tap('清除 Key');
+    await tap('取消');
+    expect(settings().hasKey, isTrue);
+    await tap('清除 Key');
+    await tap('清除 Key');
+    expect(settings().hasKey, isFalse);
+    expect(find.text('当前模型'), findsNothing);
+    expect(find.text('分享后自动识别'), findsNothing);
+    expect(find.text('连接 AI 助手'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
   });
 
   Future<void> pumpConfigured(WidgetTester tester, Size size) async {
@@ -276,6 +453,18 @@ void main() {
     await database.exportCategories();
     final ledger = LedgerService(database, ImageStorage.atRoot(mediaRoot.path));
 
+    await ledger.save(
+      kind: 0,
+      amountCents: 2800,
+      categoryId: 'expense_food_meals',
+      accountingDate: DateTime.now(),
+      occurredAt: DateTime.now(),
+      note: '午饭',
+      pendingImages: const [],
+      existingImages: const [],
+      removedImageIds: const {},
+    );
+
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -291,8 +480,13 @@ void main() {
 
   testWidgets('窄屏下建议改为单列，键盘弹起后仍可编辑长草稿及切换模型', (tester) async {
     await pumpConfigured(tester, const Size(320, 640));
-    final first = tester.getRect(find.text('这个月花了多少？'));
-    final second = tester.getRect(find.text('本月哪类花得最多？'));
+    final first = tester.getRect(find.text('近30天「餐饮」花了多少？'));
+    final second = tester.getRect(find.text('近30天最大一笔支出是什么？'));
+    expect(first.left, second.left);
+    expect(
+      second.bottom,
+      lessThan(tester.getTopLeft(find.byType(TextField)).dy),
+    );
     expect(second.top, greaterThan(first.bottom));
     expect(find.byTooltip('切换模型'), findsOneWidget);
     await tester.tap(find.byType(TextField));
@@ -303,6 +497,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+    expect(find.text('近30天「餐饮」花了多少？'), findsNothing);
     expect(
       tester.getBottomRight(find.byTooltip('发送')).dy,
       lessThanOrEqualTo(355),
@@ -316,10 +511,10 @@ void main() {
     expect(find.byTooltip('切换模型'), findsOneWidget);
     expect(find.byTooltip('思考强度'), findsOneWidget);
     expect(
-      tester.getTopLeft(find.text('这个月花了多少？')).dy,
-      tester.getTopLeft(find.text('本月哪类花得最多？')).dy,
+      tester.getTopLeft(find.text('近30天「餐饮」花了多少？')).dy,
+      lessThan(tester.getTopLeft(find.text('近30天最大一笔支出是什么？')).dy),
     );
-    expect(find.text('问问你的账本'), findsOneWidget);
+    expect(find.text('问问你的账本'), findsNothing);
     expect(find.byTooltip('会话列表'), findsNothing);
     expect(find.byTooltip('新建会话'), findsOneWidget);
     expect(find.text('新会话'), findsOneWidget);

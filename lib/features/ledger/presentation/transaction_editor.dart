@@ -22,6 +22,8 @@ import '../../../shared/widgets/app_widgets.dart';
 import '../../../shared/widgets/image_backdrop.dart';
 import '../../../shared/widgets/local_image.dart';
 import '../../../shared/widgets/photo_viewer.dart';
+import '../../ai/application/ai_entry.dart';
+import '../../ai/presentation/ai_chat_screen.dart';
 import '../application/amount_expression.dart';
 import '../application/providers.dart';
 import 'location_name_dialog.dart';
@@ -490,6 +492,21 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
     );
   }
 
+  Future<void> _askAi() async {
+    final original = widget.existing!;
+    final tx = original.transaction;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => AiChatScreen(entry: AiEntry.bill(original)),
+      ),
+    );
+    if (!mounted) return;
+    // 助手可以改账或删除。离开已经过期的编辑页，避免再次保存把旧值写回。
+    final latest = await ref.read(databaseProvider).transactionsByIds([tx.id]);
+    if (!mounted || latest.firstOrNull?.transaction == tx) return;
+    Navigator.of(context).pop();
+  }
+
   /// 删除当前正在编辑的账单，成功后退回上一页。
   ///
   /// 之前删除只有「在明细列表长按那一行」一条路径：没有图标、没有 chevron、
@@ -816,6 +833,12 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
                 // 只会让人猜它什么时候能点。
                 actions: _isEditing
                     ? [
+                        if (widget.existing != null)
+                          AppHeaderAction(
+                            icon: FLucideIcons.sparkles,
+                            tooltip: '问问 AI',
+                            onTap: _saving ? null : _askAi,
+                          ),
                         AppHeaderAction(
                           icon: FLucideIcons.trash2,
                           tooltip: widget.isTemplate ? '删除模板' : '删除账单',

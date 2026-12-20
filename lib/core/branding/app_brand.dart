@@ -7,6 +7,9 @@ library;
 /// 用户看见的应用名。
 const kAppDisplayName = '里格账';
 
+/// AI 助手在对话和自我介绍中使用的名字。
+const kAiAssistantName = '芝麻';
+
 /// 口头说法，不替代 [kAppDisplayName]。
 const kAppSlogan = '理个账';
 

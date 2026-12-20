@@ -68,11 +68,13 @@ Map<String, Object?> thinkingExtraFor(String model, AiReasoningEffort effort) {
 class AiSettings {
   const AiSettings({
     this.keys = const {},
+    this.autoRecognizeShares = false,
     this.model = kDeepSeekDefaultModel,
     this.reasoning = AiReasoningEffort.fallback,
   });
 
   final Map<AiPlatform, String> keys;
+  final bool autoRecognizeShares;
   final String model;
   final AiReasoningEffort reasoning;
 
@@ -101,8 +103,10 @@ class AiSettings {
     Map<AiPlatform, String>? keys,
     String? model,
     AiReasoningEffort? reasoning,
+    bool? autoRecognizeShares,
   }) => AiSettings(
     keys: keys ?? this.keys,
+    autoRecognizeShares: autoRecognizeShares ?? this.autoRecognizeShares,
     model: model ?? this.model,
     reasoning: reasoning ?? this.reasoning,
   );
@@ -125,6 +129,7 @@ final aiSettingsProvider =
     );
 
 class AiSettingsController extends AsyncNotifier<AiSettings> {
+  static const _autoShareKey = 'ai_auto_recognize_share_v1';
   static const _modelPrefsKey = 'ai_deepseek_model_v1';
   static const _reasoningPrefsKey = 'ai_deepseek_reasoning_v1';
 
@@ -145,7 +150,12 @@ class AiSettingsController extends AsyncNotifier<AiSettings> {
     final reasoning = AiReasoningEffort.fromWire(
       prefs.getString(_reasoningPrefsKey),
     );
-    return AiSettings(keys: keys, model: model, reasoning: reasoning);
+    return AiSettings(
+      keys: keys,
+      model: model,
+      reasoning: reasoning,
+      autoRecognizeShares: prefs.getBool(_autoShareKey) ?? false,
+    );
   }
 
   Future<void> saveKey({
@@ -166,8 +176,24 @@ class AiSettingsController extends AsyncNotifier<AiSettings> {
       final model = resolveSelectedModel(current?.model, keys.keys.toSet());
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_modelPrefsKey, model);
-      return AiSettings(keys: keys, model: model, reasoning: reasoning);
+      return AiSettings(
+        keys: keys,
+        model: model,
+        reasoning: reasoning,
+        autoRecognizeShares: current?.autoRecognizeShares ?? false,
+      );
     });
+  }
+
+  Future<void> setAutoRecognizeShares(bool enabled) async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!await prefs.setBool(_autoShareKey, enabled)) {
+      throw StateError('无法保存设置');
+    }
+    final current = state.value;
+    if (current != null) {
+      state = AsyncData(current.copyWith(autoRecognizeShares: enabled));
+    }
   }
 
   Future<void> setModel(String model) async {
@@ -199,7 +225,10 @@ class AiSettingsController extends AsyncNotifier<AiSettings> {
       final model = resolveSelectedModel(current?.model, keys.keys.toSet());
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_modelPrefsKey, model);
+      if (keys.isEmpty) await prefs.remove(_autoShareKey);
       return AiSettings(
+        autoRecognizeShares:
+            keys.isNotEmpty && (current?.autoRecognizeShares ?? false),
         keys: keys,
         model: model,
         reasoning: current?.reasoning ?? AiReasoningEffort.fallback,

@@ -756,6 +756,8 @@ void main() {
 
       expect(find.text('统计'), findsOneWidget);
       expect(find.text('本期支出'), findsOneWidget);
+      expect(find.byTooltip('问问 AI'), findsOneWidget);
+      expect(find.text('消费洞察'), findsNothing);
       // 周期选择器五档齐全。
       for (final period in StatisticsPeriod.values) {
         expect(find.text(period.label), findsOneWidget);
@@ -915,6 +917,9 @@ void main() {
       // 分类排行里的金额带 ¥。
       expect(find.text('¥123.45'), findsWidgets);
       expect(find.text(expenseCategory.name), findsWidgets);
+      expect(find.text('消费洞察'), findsOneWidget);
+      expect(find.text('AI 解读'), findsOneWidget);
+      expect(find.textContaining('本期只记录了 1 笔'), findsOneWidget);
       // 唯一一个分类必然占 100%。
       expect(find.text('100%'), findsOneWidget);
       expect(tester.takeException(), isNull);

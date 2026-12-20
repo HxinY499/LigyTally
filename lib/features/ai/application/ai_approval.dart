@@ -16,6 +16,7 @@ class ToolApprovalRequest {
     List<ToolApprovalBill>? bills,
     this.categories = const [],
     this.originalItem,
+    this.originalItems = const {},
     this.changes = const [],
     this.footnote,
   }) : bills = bills ?? (bill == null ? const [] : [bill]);
@@ -43,6 +44,9 @@ class ToolApprovalRequest {
 
   /// 修改账单时的原始记录，供弹窗就地微调后实时重算变动列表。
   final LedgerItem? originalItem;
+
+  /// 批量修改按原账单 id 关联，取消勾选不影响其余记录的映射。
+  final Map<String, LedgerItem> originalItems;
 
   /// 修改操作初始变动的字段。旧值在前，新值在后。
   final List<ToolApprovalChange> changes;
@@ -97,7 +101,7 @@ class ToolApprovalBill {
   final DateTime? occurredAt;
   final String note;
 
-  /// 关联回原始 toolCallId 与条目下标，用于重试幂等与多调用合并。
+  /// 关联回原始 toolCallId 与条目下标，用于重试幂等与多调用合并。批量修改时为账单 id。
   final String? sourceKey;
 
   ToolApprovalBill copyWith({

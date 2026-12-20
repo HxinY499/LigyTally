@@ -41,6 +41,13 @@ void main() {
     expect(body, contains('记账总结通知'));
     expect(body, contains('检查新版本'));
     expect(body, contains('不提供云端同步'));
+    expect(body, contains('所选模型服务'));
+    expect(body, contains('已发送的图片'));
+    expect(body, contains('地点名称'));
+    expect(
+      body,
+      isNot(contains(RegExp('DeepSeek|智谱|Kimi', caseSensitive: false))),
+    );
   });
 
   test('正文不出现开发者姓名，但留有联系方式', () {

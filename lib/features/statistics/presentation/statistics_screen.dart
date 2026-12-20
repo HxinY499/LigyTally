@@ -5,6 +5,10 @@ import 'package:forui/forui.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/appearance/appearance.dart';
 import '../../../features/ledger/application/providers.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../ai/application/ai_entry.dart';
+import '../../ai/application/ai_insights.dart';
+import '../../ai/presentation/ai_chat_screen.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../application/stats_exclusion.dart';
 import 'stats_card.dart';
@@ -84,6 +88,29 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     return ready ? create() : Stream<T>.empty();
   }
 
+  void _askAi({String? insight}) {
+    const kinds = ['支出', '收入', '结余'];
+    final comparison = _window.comparisonRange;
+    final entry = AiEntry(
+      analyzeNow: insight != null,
+      lookup: {
+        'excludedCategoryIds': ref.read(statsExclusionProvider).ids.toList(),
+      },
+      question: insight == null
+          ? '帮我分析这段时间的收支，有哪些变化值得关注？'
+          : '请用具体账单分析下面的消费变化，区分消费频率、单笔金额和大额支出的影响。\n$insight',
+      reference: [
+        '统计页 · ${aiDateRange(_window.range)}',
+        if (comparison.dayCount > 0) '对照期 ${aiDateRange(comparison)}',
+        '趋势看${kinds[_trendKind]}，分类看${kinds[_categoryKind]}，周期对比看${kinds[_comparisonKind]}',
+        '沿用统计页排除分类',
+      ].join(' · '),
+    );
+    Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => AiChatScreen(entry: entry)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final database = ref.watch(databaseProvider);
@@ -96,6 +123,11 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     return AppPageHeader(
       title: '统计',
       actions: [
+        AppHeaderAction(
+          icon: FLucideIcons.sparkles,
+          tooltip: '问问 AI',
+          onTap: ready ? () => _askAi() : null,
+        ),
         SizedBox.square(
           dimension: kAppHeaderActionSize,
           child: StreamBuilder<List<CategoryEntry>>(
@@ -142,6 +174,82 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                   onPickRange: _onRangeTap,
                 ),
               ),
+
+              if (ready && _window.elapsedDayCount > 0)
+                StreamBuilder<List<CategoryDelta>>(
+                  key: ValueKey((range.start, range.endExclusive, excludedIds)),
+                  stream: database.watchCategoryDeltas(
+                    current: range,
+                    comparison: _window.comparisonRange,
+                    kind: 0,
+                    excludedCategoryIds: excludedIds,
+                  ),
+                  builder: (context, snapshot) {
+                    final insight = spendingInsight(
+                      snapshot.data ?? const [],
+                      previousLabel: _window.previousLabel,
+                      grouped: grouped,
+                    );
+                    if (insight == null) return const SizedBox.shrink();
+                    final colors = context.colors;
+                    return _Slot(
+                      child: StatsCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  FLucideIcons.sparkles,
+                                  color: colors.primary,
+                                  size: 17,
+                                ),
+                                const SizedBox(width: 7),
+                                Expanded(
+                                  child: Text(
+                                    '消费洞察',
+                                    style: StatsTokens.of(context).titleSection,
+                                  ),
+                                ),
+                                TextButton(
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: colors.primary,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4,
+                                    ),
+                                    minimumSize: const Size(64, 32),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  onPressed: () => _askAi(insight: insight),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        'AI 解读',
+                                        style: TextStyle(fontSize: 13),
+                                      ),
+                                      Icon(FLucideIcons.chevronRight, size: 15),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 9),
+                            Text(
+                              insight,
+                              style: TextStyle(
+                                color: colors.ink,
+                                height: 1.55,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
 
               // ---------------------------------------------- 收支趋势
               _Slot(

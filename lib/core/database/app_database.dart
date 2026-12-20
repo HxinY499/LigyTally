@@ -558,6 +558,96 @@ class AppDatabase extends _$AppDatabase {
     ];
   }
 
+  /// 页内明细和全量合计在同一读事务中获取。最后按唯一 id 排序，避免
+  /// 同一时间、同一金额的账单在翻页时跳动。查询值全部绑定为参数。
+  Future<({List<LedgerItem> items, int count, int expense, int income})>
+  searchTransactionPage({
+    required LedgerDateRange range,
+    required int offset,
+    required int limit,
+    required String sortBy,
+    required List<String> tokens,
+    required Set<String> excludedCategoryIds,
+    int? kind,
+    String? id,
+    String? categoryId,
+    int? amount,
+    int? minAmount,
+    int? maxAmount,
+  }) => transaction(() async {
+    final exclusion = _CategoryExclusion(excludedCategoryIds);
+    final filters = <String>['t.accounting_date >= ?', 't.accounting_date < ?'];
+    final variables = <Variable<Object>>[
+      Variable.withString(dateKey(range.start)),
+      Variable.withString(dateKey(range.endExclusive)),
+    ];
+    void filter(String sql, Variable<Object> value) {
+      filters.add(sql);
+      variables.add(value);
+    }
+
+    if (id != null) filter('t.id = ?', Variable.withString(id));
+    if (kind != null) filter('t.kind = ?', Variable.withInt(kind));
+    if (categoryId != null && categoryId.isNotEmpty) {
+      filters.add('(c.id = ? OR c.parent_id = ?)');
+      variables.addAll([
+        Variable.withString(categoryId),
+        Variable.withString(categoryId),
+      ]);
+    }
+    if (amount != null) filter('t.amount_cents = ?', Variable.withInt(amount));
+    if (minAmount != null) {
+      filter('t.amount_cents >= ?', Variable.withInt(minAmount));
+    }
+    if (maxAmount != null) {
+      filter('t.amount_cents <= ?', Variable.withInt(maxAmount));
+    }
+    for (final token in tokens) {
+      filter(
+        '''instr(lower(t.note || char(10) || c.name || char(10) ||
+          coalesce(p.name, '') || char(10) || coalesce(t.location_name, '')), ?) > 0''',
+        Variable.withString(token),
+      );
+    }
+    variables.addAll(exclusion.keptVariables);
+    final source =
+        '''
+      FROM transactions t JOIN categories c ON c.id = t.category_id
+      ${tokens.isEmpty ? '' : 'LEFT JOIN categories p ON p.id = c.parent_id'}
+      WHERE ${filters.join(' AND ')} ${exclusion.keptWhere}''';
+    final order = switch (sortBy) {
+      'time_asc' => 't.occurred_at ASC',
+      'amount_desc' => 't.amount_cents DESC, t.occurred_at DESC',
+      'amount_asc' => 't.amount_cents ASC, t.occurred_at DESC',
+      'time_desc' => 't.occurred_at DESC',
+      _ => throw ArgumentError('不支持的排序方式'),
+    };
+    final totals = await customSelect('''
+      SELECT COUNT(*) AS n,
+        COALESCE(SUM(CASE WHEN t.kind = 0 THEN t.amount_cents ELSE 0 END), 0) AS expense,
+        COALESCE(SUM(CASE WHEN t.kind = 1 THEN t.amount_cents ELSE 0 END), 0) AS income
+      $source''', variables: variables).getSingle();
+    final rows = await customSelect(
+      'SELECT t.id $source ORDER BY $order, t.id ASC LIMIT ? OFFSET ?',
+      variables: [
+        ...variables,
+        Variable.withInt(limit),
+        Variable.withInt(offset),
+      ],
+    ).get();
+    final ids = rows.map((row) => row.read<String>('id')).toList();
+    final byId = {
+      for (final item in await transactionsByIds(ids))
+        item.transaction.id: item,
+    };
+    return (
+      items: [for (final id in ids) byId[id]!],
+      count: totals.read<int>('n'),
+      expense: totals.read<int>('expense'),
+      income: totals.read<int>('income'),
+    );
+  });
+
   /// 按 id 取账单和分类，给批量删除、详情确认这类按 id 操作的入口用。
   ///
   /// 不返回不存在的 id：调用方必须自己比对「请求了哪些、实际拿到哪些」，
@@ -774,7 +864,11 @@ class AppDatabase extends _$AppDatabase {
     LedgerDateRange range, {
     required String rootCategoryId,
     required int kind,
+    Set<String> excludedCategoryIds = const {},
   }) {
+    if (excludedCategoryIds.contains(rootCategoryId)) {
+      return Stream.value(const []);
+    }
     final query =
         select(transactions).join([
             innerJoin(
@@ -794,6 +888,9 @@ class AppDatabase extends _$AppDatabase {
                     categories.parentId.equals(rootCategoryId)),
           )
           ..orderBy([OrderingTerm.desc(transactions.occurredAt)]);
+    if (excludedCategoryIds.isNotEmpty) {
+      query.where(categories.id.isNotIn(excludedCategoryIds));
+    }
     return query.watch().map(
       (rows) => rows
           .map(
@@ -924,7 +1021,9 @@ class AppDatabase extends _$AppDatabase {
         COALESCE(SUM(CASE WHEN t.accounting_date >= ? AND t.accounting_date < ?
           THEN t.amount_cents ELSE 0 END), 0) AS current_total,
         COALESCE(SUM(CASE WHEN t.accounting_date >= ? AND t.accounting_date < ?
-          THEN t.amount_cents ELSE 0 END), 0) AS comparison_total
+          THEN t.amount_cents ELSE 0 END), 0) AS comparison_total,
+        COUNT(CASE WHEN t.accounting_date >= ? AND t.accounting_date < ? THEN 1 END) AS current_count,
+        COUNT(CASE WHEN t.accounting_date >= ? AND t.accounting_date < ? THEN 1 END) AS comparison_count
       FROM transactions t
       JOIN categories c ON c.id = t.category_id
       JOIN categories root ON root.id = COALESCE(c.parent_id, c.id)
@@ -936,6 +1035,10 @@ class AppDatabase extends _$AppDatabase {
       ''',
       // 顺序必须与 SQL 中 `?` 的出现顺序一致。
       variables: [
+        Variable.withString(currentStart),
+        Variable.withString(currentEnd),
+        Variable.withString(comparisonStart),
+        Variable.withString(comparisonEnd),
         Variable.withString(currentStart),
         Variable.withString(currentEnd),
         Variable.withString(comparisonStart),
@@ -957,6 +1060,8 @@ class AppDatabase extends _$AppDatabase {
               iconKey: row.read<String>('icon_key'),
               currentCents: row.read<int>('current_total'),
               comparisonCents: row.read<int>('comparison_total'),
+              currentCount: row.read<int>('current_count'),
+              comparisonCount: row.read<int>('comparison_count'),
             ),
           )
           .toList(),
@@ -1033,7 +1138,7 @@ class AppDatabase extends _$AppDatabase {
   /// [watchCategoryTotals] 一致，用于分类下钻面板里的走势。
   ///
   /// [excludedCategoryIds] 从支出柱和收入柱里一起拿掉这些分类，
-  /// 一级会连同二级一起去掉。下钻面板已经按单个分类收口，不要再传排除列表。
+  /// 一级会连同二级一起去掉。下钻时仍须排除被单独过滤的二级分类。
   Stream<List<PeriodBar>> watchPeriodBars(
     List<PeriodSpan> ranges, {
     String? rootCategoryId,
@@ -1496,6 +1601,8 @@ class CategoryDelta {
     required this.iconKey,
     required this.currentCents,
     required this.comparisonCents,
+    this.currentCount = 0,
+    this.comparisonCount = 0,
   });
 
   final String categoryId;
@@ -1503,6 +1610,8 @@ class CategoryDelta {
   final String iconKey;
   final int currentCents;
   final int comparisonCents;
+  final int currentCount;
+  final int comparisonCount;
 
   /// 正数表示本期比对照期多花（或多收）。
   int get deltaCents => currentCents - comparisonCents;

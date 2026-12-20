@@ -10,8 +10,11 @@ import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../ai/application/ai_entry.dart';
+import '../../ai/presentation/ai_chat_screen.dart';
 import '../../ledger/application/providers.dart';
 import '../../ledger/presentation/transaction_editor.dart';
+import '../application/stats_exclusion.dart';
 import 'stats_card.dart';
 import 'stats_charts.dart';
 import 'stats_design.dart';
@@ -128,6 +131,7 @@ class _CategoryTransactionsSheetState
     final stats = StatsTokens.of(context);
     final database = ref.watch(databaseProvider);
     final grouped = ref.watch(moneyGroupedProvider);
+    final excluded = ref.watch(statsExclusionProvider).ids;
     final periods = widget.periods;
     final period = periods[_periodIndex];
 
@@ -145,6 +149,7 @@ class _CategoryTransactionsSheetState
             stream: database.watchCategoryTransactions(
               period.range,
               rootCategoryId: widget.categoryId,
+              excludedCategoryIds: excluded,
               kind: widget.kind,
             ),
             builder: (context, snapshot) {
@@ -162,6 +167,24 @@ class _CategoryTransactionsSheetState
                 children: [
                   const _Grabber(),
                   _Header(
+                    onAsk: () {
+                      final entry = AiEntry(
+                        question: '这个分类有哪些值得关注的账单？',
+                        lookup: {
+                          'categoryId': widget.categoryId,
+                          'kind': widget.kind == 0 ? 'expense' : 'income',
+                          'excludedCategoryIds': excluded.toList(),
+                        },
+                        reference:
+                            '${aiDateRange(period.range)} · ${widget.kind == 0 ? "支出" : "收入"}'
+                            ' · ${widget.categoryName}，沿用统计页排除分类',
+                      );
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (_) => AiChatScreen(entry: entry),
+                        ),
+                      );
+                    },
                     name: widget.categoryName,
                     color: widget.color,
                     kind: widget.kind,
@@ -242,6 +265,7 @@ class _Grabber extends StatelessWidget {
 /// 里对应的那一片，又不会和下面的图标列撞形状。
 class _Header extends StatelessWidget {
   const _Header({
+    required this.onAsk,
     required this.name,
     required this.color,
     required this.kind,
@@ -251,6 +275,7 @@ class _Header extends StatelessWidget {
     required this.grouped,
   });
 
+  final VoidCallback onAsk;
   final String name;
   final Color color;
   final int kind;
@@ -287,6 +312,11 @@ class _Header extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: stats.titleSection,
                 ),
+              ),
+              AppHeaderAction(
+                icon: FLucideIcons.sparkles,
+                tooltip: '问问 AI',
+                onTap: onAsk,
               ),
             ],
           ),
@@ -347,7 +377,11 @@ class _CategoryTrend extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
       child: StreamBuilder<List<PeriodBar>>(
-        stream: database.watchPeriodBars(spans, rootCategoryId: rootCategoryId),
+        stream: database.watchPeriodBars(
+          spans,
+          rootCategoryId: rootCategoryId,
+          excludedCategoryIds: ref.watch(statsExclusionProvider).ids,
+        ),
         builder: (context, snapshot) {
           final bars = snapshot.data;
           // 单个周期连不成折线，也谈不上「常态」，这时整块不出现。

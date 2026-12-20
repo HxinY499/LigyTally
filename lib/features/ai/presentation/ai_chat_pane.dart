@@ -9,6 +9,7 @@ import 'package:forui/forui.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_message_share.dart';
+import '../application/ai_entry.dart';
 import '../application/ai_context_usage.dart';
 import '../application/ai_platform.dart';
 import '../application/ai_turn_format.dart';
@@ -47,6 +48,7 @@ class AiChatPane extends StatefulWidget {
     super.key,
     required this.controller,
     this.empty,
+    this.entry,
     this.banner,
     this.hintText = '问问账本',
     this.onPickAttachment,
@@ -60,6 +62,7 @@ class AiChatPane extends StatefulWidget {
 
   final UseChatController controller;
   final Widget? empty;
+  final AiEntry? entry;
 
   /// 放在记录上方、输入框同一列里。错误条走这里，才能用到本页的中文文案。
   final Widget? banner;
@@ -93,6 +96,7 @@ class _AiChatPaneState extends State<AiChatPane> {
 
   /// 用户往上翻过这段距离后，才给出「回到最新」。
   bool _showJump = false;
+  late bool _hasDraft = widget.entry != null;
 
   @override
   void initState() {
@@ -216,6 +220,10 @@ class _AiChatPaneState extends State<AiChatPane> {
               Flexible(
                 child: AiComposerBar(
                   controller: widget.controller,
+                  entry: widget.entry,
+                  onDraftChanged: (value) {
+                    if (_hasDraft != value) setState(() => _hasDraft = value);
+                  },
                   hintText: widget.hintText,
                   onPickAttachment: widget.onPickAttachment,
                   model: widget.model,
@@ -238,7 +246,7 @@ class _AiChatPaneState extends State<AiChatPane> {
         messages.isEmpty &&
         !showLoader &&
         !widget.controller.status.isBusy) {
-      return widget.empty!;
+      return _hasDraft ? const SizedBox.shrink() : widget.empty!;
     }
 
     final results = toolResultsIn(messages);
@@ -301,7 +309,15 @@ class _AiChatPaneState extends State<AiChatPane> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            AiMessageBubble(key: ValueKey(message.id), message: message),
+            AiMessageBubble(
+              key: ValueKey(message.id),
+              // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
+              message: message.copyWith(
+                parts: message.parts
+                    .where((part) => part is! DataPart)
+                    .toList(),
+              ),
+            ),
             if (shareable)
               AiMessageShareButton.user(message: message)
             else

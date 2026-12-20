@@ -339,6 +339,7 @@ class _BatchBillConfirmDialogState extends State<_BatchBillConfirmDialog> {
       confirmLabel: '保存修改',
       title: '调整第 ${index + 1} 笔',
       bill: item,
+      originalItem: widget.request.originalItems[item.sourceKey],
     );
     final decision = await showDialog<ToolApprovalDecision>(
       context: context,
@@ -457,6 +458,11 @@ class _BatchBillConfirmDialogState extends State<_BatchBillConfirmDialog> {
                     ),
                     itemBuilder: (context, index) {
                       final bill = _bills[index];
+                      final original =
+                          widget.request.originalItems[bill.sourceKey];
+                      final changes = original == null
+                          ? const <ToolApprovalChange>[]
+                          : computeApprovalChanges(original, bill);
                       final checked = _selected.contains(index);
                       final isExpense = bill.kind == 0;
                       final tone = isExpense ? colors.expense : colors.income;
@@ -539,6 +545,14 @@ class _BatchBillConfirmDialogState extends State<_BatchBillConfirmDialog> {
                                                 color: colors.muted,
                                               ),
                                             ),
+                                            for (final change in changes)
+                                              Text(
+                                                '${change.label} ${change.before} → ${change.after}',
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: colors.primary,
+                                                ),
+                                              ),
                                           ],
                                         ),
                                       ),
@@ -572,7 +586,11 @@ class _BatchBillConfirmDialogState extends State<_BatchBillConfirmDialog> {
             ),
             const SizedBox(height: 18),
             AppConfirmButtons(
-              confirmLabel: count == 0 ? '请至少勾选 1 笔' : '确认记入 $count 笔',
+              confirmLabel: count == 0
+                  ? '请至少勾选 1 笔'
+                  : widget.request.originalItems.isEmpty
+                  ? '确认记入 $count 笔'
+                  : '确认修改 $count 笔',
               onConfirm: count == 0
                   ? null
                   : () => Navigator.pop(

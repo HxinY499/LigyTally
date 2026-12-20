@@ -63,6 +63,13 @@ Future<List<FilePart>> pickChatImages(BuildContext context) async {
     showAppToast(context, message: '一次最多 $_maxImages 张');
   }
 
+  return prepareChatImages(context, files);
+}
+
+Future<List<FilePart>> prepareChatImages(
+  BuildContext context,
+  List<XFile> files,
+) async {
   final parts = <FilePart>[];
   for (final file in files) {
     final bytes = await _compress(file);

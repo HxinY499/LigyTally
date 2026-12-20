@@ -16,7 +16,9 @@ AiToolCategory toolCategory(String toolName) => switch (toolName) {
   'compare_periods' => AiToolCategory.stats,
   'search_transactions' => AiToolCategory.search,
   'save_transaction' || 'save_transactions' => AiToolCategory.write,
-  'update_transaction' || 'update_category' => AiToolCategory.edit,
+  'update_transaction' ||
+  'update_transactions' ||
+  'update_category' => AiToolCategory.edit,
   'delete_transactions' || 'delete_categories' => AiToolCategory.remove,
   'list_categories' || 'create_categories' => AiToolCategory.category,
   _ => AiToolCategory.other,

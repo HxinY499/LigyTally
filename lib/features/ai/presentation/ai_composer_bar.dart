@@ -7,6 +7,8 @@ import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/app_widgets.dart';
+import '../application/ai_entry.dart';
 import '../application/ai_platform.dart';
 import 'ai_platform_logo.dart';
 
@@ -17,6 +19,8 @@ class AiComposerBar extends StatefulWidget {
   const AiComposerBar({
     super.key,
     required this.controller,
+    this.entry,
+    this.onDraftChanged,
     this.hintText = '问问账本',
     this.onPickAttachment,
     this.model,
@@ -26,6 +30,8 @@ class AiComposerBar extends StatefulWidget {
   });
 
   final UseChatController controller;
+  final AiEntry? entry;
+  final ValueChanged<bool>? onDraftChanged;
   final String hintText;
   final Future<List<FilePart>> Function()? onPickAttachment;
   final String? model;
@@ -42,10 +48,14 @@ class _AiComposerBarState extends State<AiComposerBar> {
   final FocusNode _focus = FocusNode();
   final GlobalKey _fieldKey = GlobalKey();
   final List<FilePart> _attachments = [];
+  String? _reference;
 
   @override
   void initState() {
     super.initState();
+    _text.text = widget.entry?.question ?? '';
+    _reference = widget.entry?.reference;
+    _attachments.addAll(widget.entry?.images ?? const []);
     _focus.addListener(_rebuild);
     _text.addListener(_rebuild);
   }
@@ -60,7 +70,11 @@ class _AiComposerBarState extends State<AiComposerBar> {
   }
 
   void _rebuild() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    widget.onDraftChanged?.call(
+      _reference != null || _attachments.isNotEmpty || _text.text.isNotEmpty,
+    );
+    setState(() {});
   }
 
   bool get _expanded {
@@ -73,14 +87,34 @@ class _AiComposerBarState extends State<AiComposerBar> {
   }
 
   void _send() {
-    final text = _text.text.trim();
-    if (text.isEmpty && _attachments.isEmpty) return;
+    final question = _text.text.trim();
+
+    if (_attachments.isNotEmpty &&
+        widget.model != null &&
+        !modelAcceptsImages(widget.model!)) {
+      showAppToast(context, message: '请先切换到支持图片的模型');
+      return;
+    }
+    if (question.isEmpty && _attachments.isEmpty) return;
     if (widget.controller.status.isBusy) return;
     unawaited(HapticFeedback.lightImpact());
     final staged = List<FilePart>.of(_attachments);
-    setState(_attachments.clear);
+    final referenced = _reference != null;
+    final entry = widget.controller.messages.isEmpty ? widget.entry : null;
+    _attachments.clear();
+    _reference = null;
+    _rebuild();
     _text.clear();
-    unawaited(widget.controller.sendText(text, attachments: staged));
+    unawaited(
+      entry == null
+          ? widget.controller.sendText(question, attachments: staged)
+          : entry.send(
+              widget.controller,
+              text: question,
+              files: staged,
+              includeReference: referenced,
+            ),
+    );
   }
 
   void _stop() {
@@ -91,7 +125,8 @@ class _AiComposerBarState extends State<AiComposerBar> {
   Future<void> _pick() async {
     final picked = await widget.onPickAttachment?.call();
     if (picked == null || picked.isEmpty || !mounted) return;
-    setState(() => _attachments.addAll(picked));
+    _attachments.addAll(picked);
+    _rebuild();
   }
 
   @override
@@ -102,6 +137,10 @@ class _AiComposerBarState extends State<AiComposerBar> {
       builder: (context, _) {
         final busy = widget.controller.status.isBusy;
         final expanded = _expanded;
+        final sharing =
+            widget.entry?.images.isNotEmpty == true &&
+            widget.controller.messages.isEmpty &&
+            _attachments.isNotEmpty;
         final canSend =
             !busy && (_text.text.trim().isNotEmpty || _attachments.isNotEmpty);
         return Padding(
@@ -110,13 +149,42 @@ class _AiComposerBarState extends State<AiComposerBar> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (_reference != null)
+                Row(
+                  children: [
+                    const SizedBox(width: 6),
+                    Icon(FLucideIcons.link, size: 14, color: colors.muted),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Tooltip(
+                        message: _reference!,
+                        child: Text(
+                          _reference!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: colors.muted),
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '移除引用',
+                      onPressed: () {
+                        _reference = null;
+                        _rebuild();
+                      },
+                      icon: const Icon(Icons.close, size: 17),
+                    ),
+                  ],
+                ),
               if (_attachments.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _AttachmentStrip(
                     files: _attachments,
-                    onRemove: (file) =>
-                        setState(() => _attachments.remove(file)),
+                    onRemove: (file) {
+                      _attachments.remove(file);
+                      _rebuild();
+                    },
                   ),
                 ),
               Flexible(
@@ -180,12 +248,33 @@ class _AiComposerBarState extends State<AiComposerBar> {
                                       ],
                                     ),
                                   ),
-                                  _SendButton(
-                                    busy: busy,
-                                    enabled: busy || canSend,
-                                    onSend: _send,
-                                    onStop: _stop,
-                                  ),
+                                  if (sharing && !busy)
+                                    FilledButton(
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: colors.action,
+                                        foregroundColor: colors.onAction,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                        ),
+                                        minimumSize: const Size(0, 38),
+                                      ),
+                                      onPressed:
+                                          modelAcceptsImages(widget.model ?? '')
+                                          ? _send
+                                          : widget.onPickModel,
+                                      child: Text(
+                                        modelAcceptsImages(widget.model ?? '')
+                                            ? '识别记账'
+                                            : '选择识图模型',
+                                      ),
+                                    )
+                                  else
+                                    _SendButton(
+                                      busy: busy,
+                                      enabled: busy || canSend,
+                                      onSend: _send,
+                                      onStop: _stop,
+                                    ),
                                 ],
                               ),
                             ],
