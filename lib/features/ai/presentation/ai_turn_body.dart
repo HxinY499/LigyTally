@@ -15,6 +15,7 @@ import 'ai_downward_reveal.dart';
 import 'ai_message_share.dart';
 import 'ai_tool_row.dart';
 import 'ai_turn_label.dart';
+import 'zhima.dart';
 
 /// 一轮助手回复。
 ///
@@ -50,7 +51,11 @@ class AiTurnBody extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            AiTurnLabel(fixedMs: fixedMs, startedAt: startedAt),
+            AiTurnLabel(
+              avatar: ZhimaAvatar.forTurn(turn, working: working),
+              fixedMs: fixedMs,
+              startedAt: startedAt,
+            ),
             if (content.process.isNotEmpty)
               _WorkProcess(
                 pieces: content.process,

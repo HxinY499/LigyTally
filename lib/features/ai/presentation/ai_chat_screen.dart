@@ -9,7 +9,6 @@ import 'package:forui/forui.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_density.dart';
-import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
@@ -20,7 +19,6 @@ import '../application/ai_entry.dart';
 import '../application/ai_insights.dart';
 import '../application/ai_settings.dart';
 import '../data/ai_chat_store.dart';
-import 'ai_assistant_mark.dart';
 import 'ai_bill_confirm_dialog.dart';
 import 'ai_category_confirm_content.dart';
 import 'ai_chat_images.dart';
@@ -28,6 +26,7 @@ import 'ai_chat_pane.dart';
 import 'ai_options_sheet.dart';
 import 'ai_platform_logo.dart';
 import 'ai_settings_screen.dart';
+import 'zhima.dart';
 
 /// AI 助手的唯一页面。
 ///
@@ -634,7 +633,7 @@ class _ChatBody extends StatelessWidget {
         onPickReasoning: onPickReasoning,
         turnStartedAt: () => session.turnStartedAt,
         elapsedOverride: session.elapsedOverrideFor,
-        empty: _RecentQuestions(
+        empty: _NewConversation(
           database: session.tools.database,
           onSelected: (text) => unawaited(session.chat.sendText(text)),
         ),
@@ -674,42 +673,6 @@ class _ChatBody extends StatelessWidget {
   }
 }
 
-/// 配置引导的双页账本标记。
-class _AssistantHeading extends StatelessWidget {
-  const _AssistantHeading(this.title, this.description);
-
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Column(
-      children: [
-        const AiAssistantMark(),
-        const SizedBox(height: 18),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: 26,
-            height: 1.3,
-            letterSpacing: AppText.tracking(26),
-            fontWeight: FontWeight.w600,
-            color: colors.ink,
-          ),
-        ),
-        const SizedBox(height: 10),
-        Text(
-          description,
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 14, height: 1.55, color: colors.muted),
-        ),
-      ],
-    );
-  }
-}
-
 class _SetupView extends StatelessWidget {
   const _SetupView({required this.onSetup});
 
@@ -727,10 +690,7 @@ class _SetupView extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              const _AssistantHeading(
-                '先配置 API Key',
-                '选择一个平台，连接你的 AI 助手。\n你可以用一句话记账，也可以分析收支。',
-              ),
+              const ZhimaHeading.setup(),
               const SizedBox(height: 28),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -843,54 +803,105 @@ class _ErrorView extends StatelessWidget {
   }
 }
 
-class _RecentQuestions extends StatefulWidget {
-  const _RecentQuestions({required this.database, required this.onSelected});
+class _NewConversation extends StatefulWidget {
+  const _NewConversation({required this.database, required this.onSelected});
 
   final AppDatabase database;
   final ValueChanged<String> onSelected;
 
   @override
-  State<_RecentQuestions> createState() => _RecentQuestionsState();
+  State<_NewConversation> createState() => _NewConversationState();
 }
 
-class _RecentQuestionsState extends State<_RecentQuestions> {
-  late final _questions = watchRecentQuestions(widget.database, DateTime.now());
+class _NewConversationState extends State<_NewConversation> {
+  late DateTime _now;
+  late Stream<List<String>> _questions;
+  late final AppLifecycleListener _lifecycle;
+  Timer? _nextHour;
+
+  @override
+  void initState() {
+    super.initState();
+    _now = DateTime.now();
+    _questions = watchRecentQuestions(widget.database, _now);
+    _lifecycle = AppLifecycleListener(onResume: _refreshTime);
+    _scheduleRefresh();
+  }
+
+  void _scheduleRefresh() {
+    _nextHour?.cancel();
+    final next = DateTime(_now.year, _now.month, _now.day, _now.hour + 1);
+    _nextHour = Timer(next.difference(_now), _refreshTime);
+  }
+
+  void _refreshTime() {
+    final now = DateTime.now();
+    if (!DateUtils.isSameDay(now, _now)) {
+      _questions = watchRecentQuestions(widget.database, now);
+    }
+    setState(() => _now = now);
+    _scheduleRefresh();
+  }
+
+  @override
+  void dispose() {
+    _nextHour?.cancel();
+    _lifecycle.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<List<String>>(
       stream: _questions,
-      builder: (context, snapshot) => Align(
-        alignment: Alignment.bottomLeft,
-        child: SingleChildScrollView(
-          reverse: true,
-          padding: const EdgeInsets.fromLTRB(20, 0, 16, 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final text in snapshot.data ?? const <String>[])
-                Semantics(
-                  button: true,
-                  child: InkWell(
-                    onTap: () => widget.onSelected(text),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 11),
-                      child: Text(
-                        text,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 14,
-                          color: context.colors.muted,
+      // 问题贴着输入框，芝麻只占上方余下的空间。键盘打开时优先保留问题。
+      builder: (context, snapshot) => CustomScrollView(
+        primary: false,
+        reverse: true,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 16, 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final text in snapshot.data ?? const <String>[])
+                    Semantics(
+                      button: true,
+                      child: InkWell(
+                        onTap: () => widget.onSelected(text),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          child: Text(
+                            text,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: context.colors.muted,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ),
-            ],
+                ],
+              ),
+            ),
           ),
-        ),
+          SliverLayoutBuilder(
+            builder: (context, constraints) {
+              final room =
+                  constraints.viewportMainAxisExtent -
+                  constraints.precedingScrollExtent;
+              if (room < 164) return const SliverToBoxAdapter();
+              return SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(child: ZhimaHeading.forHour(_now.hour)),
+              );
+            },
+          ),
+        ],
       ),
     );
   }

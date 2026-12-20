@@ -18,6 +18,7 @@ import 'ai_context_usage_button.dart';
 import 'ai_message_share.dart';
 import 'ai_turn_body.dart';
 import 'ai_turn_label.dart';
+import 'zhima.dart';
 
 const _zh = AiLocalizations(
   send: '发送',
@@ -269,7 +270,7 @@ class _AiChatPaneState extends State<AiChatPane> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  AiTurnLabel(startedAt: started),
+                  AiTurnLabel(avatar: ZhimaAvatar.thinking, startedAt: started),
                   const AiLoader(),
                 ],
               ),

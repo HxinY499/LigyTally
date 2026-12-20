@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -20,6 +21,7 @@ import 'package:ligy_tally/features/ai/presentation/ai_category_confirm_content.
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_screen.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_settings_screen.dart';
+import 'package:ligy_tally/features/ai/presentation/zhima.dart';
 import 'package:ligy_tally/features/ledger/application/ledger_service.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
 import 'package:ligy_tally/shared/widgets/app_widgets.dart';
@@ -100,6 +102,71 @@ Widget _chatHost(UseChatController controller) {
 }
 
 void main() {
+  testWidgets('芝麻按本机时间展示一张小图和一句问候，所有素材都是单帧', (tester) async {
+    final assets = {for (final avatar in ZhimaAvatar.values) avatar.asset};
+    for (final (hour, greeting, name) in [
+      (0, '晚上好', 'night'),
+      (6, '早上好', 'morning'),
+      (10, '上午好', 'day'),
+      (12, '中午好', 'day'),
+      (14, '下午好', 'reading'),
+      (18, '晚上好', 'resting'),
+      (22, '晚上好', 'night'),
+    ]) {
+      await tester.pumpWidget(
+        _host(Scaffold(body: Center(child: ZhimaHeading.forHour(hour)))),
+      );
+      final heading = find.byType(ZhimaHeading);
+      final text = find.descendant(of: heading, matching: find.byType(Text));
+      expect(tester.widget<Text>(text).data, greeting);
+      final image = find.descendant(of: heading, matching: find.byType(Image));
+      expect(tester.getSize(image).longestSide, lessThanOrEqualTo(88));
+      final asset = tester.widget<Image>(image).image as AssetImage;
+      expect(asset.assetName, endsWith('/$name.png'));
+      assets.add(asset.assetName);
+    }
+
+    await tester.runAsync(() async {
+      for (final path in assets) {
+        final bytes = await rootBundle.load(path);
+        final codec = await ui.instantiateImageCodec(
+          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+        );
+        expect(codec.frameCount, 1, reason: path);
+        codec.dispose();
+      }
+    });
+  });
+
+  test('芝麻仅在本轮实际新增或修改账单后使用记好账的头像', () {
+    ZhimaAvatar avatar(
+      Map<String, Object?> result, {
+      bool working = false,
+      bool failed = false,
+    }) => ZhimaAvatar.forTurn([
+      AiMessage.text(id: 'a', role: AiRole.assistant, text: '记好了'),
+      AiMessage(
+        id: 't',
+        role: AiRole.tool,
+        parts: [
+          ToolResultPart(toolCallId: 'c', result: result, isError: failed),
+        ],
+      ),
+    ], working: working);
+
+    const saved = {'ok': true, 'savedCount': 1};
+    expect(avatar(saved, working: true), ZhimaAvatar.thinking);
+    expect(avatar(saved), ZhimaAvatar.saved);
+    expect(avatar({'ok': true, 'updatedCount': 2}), ZhimaAvatar.saved);
+    expect(
+      avatar({'ok': true, 'transactionId': 't', 'changed': false}),
+      ZhimaAvatar.listening,
+    );
+    expect(avatar({'ok': true, 'savedCount': 0}), ZhimaAvatar.listening);
+    expect(avatar({'ok': false, 'error': '用户取消了这次操作'}), ZhimaAvatar.listening);
+    expect(avatar(saved, failed: true), ZhimaAvatar.listening);
+  });
+
   testWidgets('问问 AI 可改写问题，筛选条件只附加在第一轮', (tester) async {
     final controller = UseChatController(provider: _ScriptProvider());
     addTearDown(controller.dispose);
@@ -162,6 +229,8 @@ void main() {
 
     expect(find.text('AI 助手'), findsWidgets);
     expect(find.text('先配置 API Key'), findsOneWidget);
+    expect(find.byType(ZhimaHeading), findsOneWidget);
+    expect(find.textContaining('选择一个平台，连接你的 AI 助手'), findsNothing);
     expect(find.text('去配置'), findsOneWidget);
   });
 
@@ -178,6 +247,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('本月支出'), findsOneWidget);
+    expect(find.text('芝麻'), findsOneWidget);
+    expect(find.byType(ZhimaHeading), findsNothing);
+    final avatar = find.image(AssetImage(ZhimaAvatar.listening.asset));
+    expect(tester.getSize(avatar), const Size.square(24));
     final answer = tester.getRect(find.textContaining('本月支出'));
     final field = tester.getRect(find.byType(TextField));
     expect(
@@ -482,6 +555,10 @@ void main() {
     await pumpConfigured(tester, const Size(320, 640));
     final first = tester.getRect(find.text('近30天「餐饮」花了多少？'));
     final second = tester.getRect(find.text('近30天最大一笔支出是什么？'));
+    expect(
+      tester.getBottomLeft(find.byType(ZhimaHeading)).dy,
+      lessThan(first.top),
+    );
     expect(first.left, second.left);
     expect(
       second.bottom,
@@ -491,6 +568,9 @@ void main() {
     expect(find.byTooltip('切换模型'), findsOneWidget);
     await tester.tap(find.byType(TextField));
     tester.view.viewInsets = const FakeViewPadding(bottom: 285);
+    await tester.pumpAndSettle();
+    expect(find.byType(ZhimaHeading), findsNothing);
+    expect(find.text('近30天「餐饮」花了多少？').hitTestable(), findsOneWidget);
     await tester.enterText(
       find.byType(TextField),
       List.filled(10, '午餐 28 元').join('\n'),
@@ -498,6 +578,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('近30天「餐饮」花了多少？'), findsNothing);
+    expect(find.byType(ZhimaHeading), findsNothing);
     expect(
       tester.getBottomRight(find.byTooltip('发送')).dy,
       lessThanOrEqualTo(355),

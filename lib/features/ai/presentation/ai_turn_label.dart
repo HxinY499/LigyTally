@@ -1,16 +1,22 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:forui/forui.dart';
 
 import '../../../core/branding/app_brand.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_turn_format.dart';
+import 'zhima.dart';
 
 /// 助手回复顶部的用时。进行中的那一轮自己走表，结束以后用记下来的毫秒数。
 class AiTurnLabel extends StatefulWidget {
-  const AiTurnLabel({super.key, this.fixedMs, this.startedAt});
+  const AiTurnLabel({
+    super.key,
+    required this.avatar,
+    this.fixedMs,
+    this.startedAt,
+  });
 
+  final ZhimaAvatar avatar;
   final int? fixedMs;
   final DateTime? startedAt;
 
@@ -67,10 +73,16 @@ class _AiTurnLabelState extends State<AiTurnLabel> {
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
-          Icon(FLucideIcons.sparkles, size: 17, color: colors.action),
+          Image.asset(
+            widget.avatar.asset,
+            width: 24,
+            height: 24,
+            fit: BoxFit.contain,
+            excludeFromSemantics: true,
+          ),
           const SizedBox(width: 7),
           Text(
-            kAppDisplayName,
+            kAiAssistantName,
             style: TextStyle(
               fontSize: 14,
               height: 1.4,
