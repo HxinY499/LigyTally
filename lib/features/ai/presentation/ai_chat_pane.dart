@@ -18,6 +18,7 @@ import 'ai_context_usage_button.dart';
 import 'ai_message_share.dart';
 import 'ai_turn_body.dart';
 import 'ai_turn_label.dart';
+import 'ai_user_message.dart';
 import 'zhima.dart';
 
 const _zh = AiLocalizations(
@@ -310,7 +311,7 @@ class _AiChatPaneState extends State<AiChatPane> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            AiMessageBubble(
+            AiUserMessage(
               key: ValueKey(message.id),
               // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
               message: message.copyWith(

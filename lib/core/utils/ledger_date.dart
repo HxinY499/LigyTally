@@ -16,6 +16,24 @@ String dateKey(DateTime value) => DateFormat('yyyy-MM-dd').format(value);
 
 DateTime dateFromKey(String value) => DateTime.parse(value);
 
+/// 截至 [today] 连续有记录的日历天数。[dateKeys] 是 `yyyy-MM-dd` 的集合。
+///
+/// 锚点：[today] 有记录从今天起算；今天没有、昨天有，从昨天起算——
+/// 「今天还没记」不等于断签。昨天也没有则为 0。
+int ledgerStreakDays(Set<String> dateKeys, DateTime today) {
+  var day = dateOnly(today);
+  if (!dateKeys.contains(dateKey(day))) {
+    day = day.subtract(const Duration(days: 1));
+    if (!dateKeys.contains(dateKey(day))) return 0;
+  }
+  var streak = 0;
+  while (dateKeys.contains(dateKey(day))) {
+    streak++;
+    day = day.subtract(const Duration(days: 1));
+  }
+  return streak;
+}
+
 LedgerDateRange dayRange(DateTime anchor) {
   final start = dateOnly(anchor);
   return LedgerDateRange(start, start.add(const Duration(days: 1)));
@@ -61,6 +79,9 @@ String formatMoneyDigits(int cents, {bool grouped = true}) {
   final yuanText = grouped ? _groupInt(yuan) : yuan.toString();
   return '$yuanText.${fraction.toString().padLeft(2, '0')}';
 }
+
+/// 笔数、天数这类计数的千分位格式：`12345` → `12,345`。
+String formatCount(int value) => _groupInt(value);
 
 /// 千分位分组：`19042` → `19,042`。仅处理非负整数字符串。
 String _groupInt(int value) {

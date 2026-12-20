@@ -953,6 +953,31 @@ class AppDatabase extends _$AppDatabase {
     );
   }
 
+  /// 记账习惯的全量口径：总笔数、有账天数、连续记账天数。
+  ///
+  /// 一条 GROUP BY 同时给出笔数与去重日期集合，连续天数在内存里从今天
+  /// （今天没记则从昨天）往前推。不带区间、不可排除：这是「一直以来的
+  /// 习惯」，不跟随统计页的时间窗口与分类镜头。
+  Stream<LedgerHabit> watchLedgerHabit() {
+    return customSelect(
+      'SELECT accounting_date AS day, COUNT(*) AS cnt '
+      'FROM transactions GROUP BY accounting_date',
+      readsFrom: {transactions},
+    ).watch().map((rows) {
+      final days = <String>{};
+      var count = 0;
+      for (final row in rows) {
+        days.add(row.read<String>('day'));
+        count += row.read<int>('cnt');
+      }
+      return LedgerHabit(
+        entryCount: count,
+        activeDayCount: days.length,
+        streakDays: ledgerStreakDays(days, DateTime.now()),
+      );
+    });
+  }
+
   Stream<List<CategoryTotal>> watchCategoryTotals(
     LedgerDateRange range,
     int kind, {
@@ -1575,6 +1600,24 @@ class LedgerSummary {
   final int activeDayCount;
 
   int get netCents => incomeCents - expenseCents;
+}
+
+/// 设置页「记账习惯」块的数据：全部历史累计，不随统计页区间变。
+class LedgerHabit {
+  const LedgerHabit({
+    required this.entryCount,
+    required this.activeDayCount,
+    required this.streakDays,
+  });
+
+  /// 有效账单总条数。删除是物理删除，已删的不会留在表里。
+  final int entryCount;
+
+  /// 至少有一笔记账的不同日历日数量（按记账日 accounting_date）。
+  final int activeDayCount;
+
+  /// 截至今天连续有记账的天数；今天还没记时从昨天往前算。
+  final int streakDays;
 }
 
 class CategoryTotal {
