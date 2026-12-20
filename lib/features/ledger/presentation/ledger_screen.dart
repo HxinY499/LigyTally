@@ -18,6 +18,7 @@ import '../../../shared/widgets/app_widgets.dart';
 import '../../../shared/widgets/image_backdrop.dart';
 import '../../../shared/widgets/summary_band.dart';
 import '../../ai/presentation/ai_chat_screen.dart';
+import '../../ai/presentation/zhima.dart';
 import '../application/providers.dart';
 import 'month_picker.dart';
 import 'transaction_editor.dart';
@@ -237,8 +238,8 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             actions: _selecting
                 ? const []
                 : [
-                    AppHeaderAction(
-                      icon: FLucideIcons.hatGlasses,
+                    AppHeaderAction.mark(
+                      mark: const ZhimaEntryIcon(),
                       tooltip: 'AI 助手',
                       onTap: _openAi,
                     ),

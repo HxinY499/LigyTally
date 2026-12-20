@@ -12,6 +12,7 @@ import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../ai/application/ai_entry.dart';
 import '../../ai/presentation/ai_chat_screen.dart';
+import '../../ai/presentation/zhima.dart';
 import '../../ledger/application/providers.dart';
 import '../../ledger/presentation/transaction_editor.dart';
 import '../application/stats_exclusion.dart';
@@ -313,8 +314,8 @@ class _Header extends StatelessWidget {
                   style: stats.titleSection,
                 ),
               ),
-              AppHeaderAction(
-                icon: FLucideIcons.sparkles,
+              AppHeaderAction.mark(
+                mark: const ZhimaEntryIcon(),
                 tooltip: '问问 AI',
                 onTap: onAsk,
               ),
