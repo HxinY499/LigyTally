@@ -11,6 +11,7 @@ class AppearanceOption<T> {
     required this.label,
     this.caption,
     this.icon,
+    this.mark,
   });
 
   final T value;
@@ -23,6 +24,9 @@ class AppearanceOption<T> {
   final String? caption;
 
   final IconData? icon;
+
+  /// 占图标位的图形。有它时不再画 [icon]。
+  final Widget? mark;
 }
 
 /// 外观设置的通用单选浮层：标题 + 一行说明 + 若干选项行。
@@ -148,14 +152,27 @@ class _OptionRow<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final caption = option.caption;
+    final mark = option.mark;
     final icon = option.icon;
+    final Widget? leading;
+    if (mark != null) {
+      leading = mark;
+    } else if (icon != null) {
+      leading = Icon(
+        icon,
+        size: 17,
+        color: selected ? colors.primary : colors.inactive,
+      );
+    } else {
+      leading = null;
+    }
     return InkWell(
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
         child: Row(
           children: [
-            if (icon != null) ...[
+            if (leading != null) ...[
               Container(
                 width: 32,
                 height: 32,
@@ -164,11 +181,7 @@ class _OptionRow<T> extends StatelessWidget {
                   color: selected ? colors.primarySoft : colors.fill,
                   borderRadius: context.radii.chipAll,
                 ),
-                child: Icon(
-                  icon,
-                  size: 17,
-                  color: selected ? colors.primary : colors.inactive,
-                ),
+                child: leading,
               ),
               const SizedBox(width: 12),
             ],

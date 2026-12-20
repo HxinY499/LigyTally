@@ -9,6 +9,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../ai/application/ai_entry.dart';
 import '../../ai/application/ai_insights.dart';
 import '../../ai/presentation/ai_chat_screen.dart';
+import '../../ai/presentation/zhima.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../application/stats_exclusion.dart';
 import 'stats_card.dart';
@@ -49,6 +50,9 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
   /// 让它跟着上面两张卡走，会出现「只想看收入分类，最下面的柱子也跟着变」
   /// 这种没人要求的连带效果。结余只加在这张卡上：分类构成没法把净额画成饼。
   int _comparisonKind = 0;
+
+  /// 消费洞察标题旁的猫头。查询会换 Key 重建，头像记在页面上才不会跟着换。
+  final _insightAvatar = ZhimaAvatar.random();
 
   void _shift(int direction) {
     setState(() => _window = _window.shifted(direction));
@@ -123,8 +127,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
     return AppPageHeader(
       title: '统计',
       actions: [
-        AppHeaderAction(
-          icon: FLucideIcons.sparkles,
+        AppHeaderAction.mark(
+          mark: const ZhimaEntryIcon(),
           tooltip: '问问 AI',
           onTap: ready ? () => _askAi() : null,
         ),
@@ -199,10 +203,9 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                           children: [
                             Row(
                               children: [
-                                Icon(
-                                  FLucideIcons.sparkles,
-                                  color: colors.primary,
-                                  size: 17,
+                                ZhimaEntryIcon(
+                                  avatar: _insightAvatar,
+                                  size: ZhimaEntryIcon.inlineSize,
                                 ),
                                 const SizedBox(width: 7),
                                 Expanded(

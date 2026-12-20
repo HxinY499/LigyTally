@@ -19,6 +19,7 @@ import '../../../core/update/update_controller.dart';
 import '../../../core/update/update_progress.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../../ai/presentation/zhima.dart';
 import '../../ledger/application/providers.dart';
 import '../../ledger/presentation/template_screen.dart';
 import 'appearance_option_sheet.dart';
@@ -74,7 +75,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         AppearanceOption(
           value: LaunchPage.ai,
           label: 'AI页',
-          icon: FLucideIcons.hatGlasses,
+          mark: ZhimaEntryIcon(size: ZhimaEntryIcon.inlineSize),
         ),
       ],
     );

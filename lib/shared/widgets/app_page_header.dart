@@ -148,15 +148,27 @@ TextStyle kAppHeaderTitleStyle(AppColors colors) => TextStyle(
 /// 于是 `onTap: null` + `enabled: true` 造出了一颗看起来能点、实际是死键的
 /// 按钮，且因为视觉正常，没人发现。锚点场景请直接把
 /// `controller.toggle` 传进 [onTap]。
+///
+/// 不是图标字体时用 [AppHeaderAction.mark]，热区与 tooltip 仍是这一套。
 class AppHeaderAction extends StatelessWidget {
   const AppHeaderAction({
     super.key,
     required this.icon,
     required this.onTap,
     this.tooltip,
-  });
+  }) : mark = null;
 
-  final IconData icon;
+  const AppHeaderAction.mark({
+    super.key,
+    required this.mark,
+    required this.onTap,
+    this.tooltip,
+  }) : icon = null;
+
+  final IconData? icon;
+
+  /// 放进图标位的图形。禁用时降低透明度：照片不能染成 [AppColors.inactive]。
+  final Widget? mark;
 
   /// null 时不响应点击，图标同时置灰。
   final VoidCallback? onTap;
@@ -166,6 +178,19 @@ class AppHeaderAction extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final active = onTap != null;
+    final mark = this.mark;
+    final Widget graphic;
+    if (mark != null) {
+      graphic = Opacity(opacity: active ? 1 : 0.4, child: mark);
+    } else {
+      graphic = Icon(
+        icon!,
+        size: kAppHeaderIconSize,
+        color: active
+            ? Color.lerp(colors.ink, colors.muted, 0.3)
+            : colors.inactive,
+      );
+    }
     final button = InkResponse(
       onTap: onTap,
       radius: kAppHeaderActionSize / 2,
@@ -173,15 +198,7 @@ class AppHeaderAction extends StatelessWidget {
       customBorder: const CircleBorder(),
       child: SizedBox.square(
         dimension: kAppHeaderActionSize,
-        child: Center(
-          child: Icon(
-            icon,
-            size: kAppHeaderIconSize,
-            color: active
-                ? Color.lerp(colors.ink, colors.muted, 0.3)
-                : colors.inactive,
-          ),
-        ),
+        child: Center(child: graphic),
       ),
     );
     if (tooltip == null) return button;

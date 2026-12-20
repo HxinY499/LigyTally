@@ -24,6 +24,7 @@ import '../../../shared/widgets/local_image.dart';
 import '../../../shared/widgets/photo_viewer.dart';
 import '../../ai/application/ai_entry.dart';
 import '../../ai/presentation/ai_chat_screen.dart';
+import '../../ai/presentation/zhima.dart';
 import '../application/amount_expression.dart';
 import '../application/providers.dart';
 import 'location_name_dialog.dart';
@@ -834,8 +835,8 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
                 actions: _isEditing
                     ? [
                         if (widget.existing != null)
-                          AppHeaderAction(
-                            icon: FLucideIcons.sparkles,
+                          AppHeaderAction.mark(
+                            mark: const ZhimaEntryIcon(),
                             tooltip: '问问 AI',
                             onTap: _saving ? null : _askAi,
                           ),

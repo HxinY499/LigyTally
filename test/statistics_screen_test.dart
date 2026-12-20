@@ -7,6 +7,7 @@ import 'package:forui/forui.dart';
 import 'package:ligy_tally/core/database/app_database.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/core/utils/ledger_date.dart';
+import 'package:ligy_tally/features/ai/presentation/zhima.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
 import 'package:ligy_tally/features/statistics/application/stats_exclusion.dart';
 import 'package:ligy_tally/features/statistics/presentation/stats_exclusion.dart';
@@ -757,6 +758,13 @@ void main() {
       expect(find.text('统计'), findsOneWidget);
       expect(find.text('本期支出'), findsOneWidget);
       expect(find.byTooltip('问问 AI'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byTooltip('问问 AI'),
+          matching: find.byType(ZhimaEntryIcon),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('消费洞察'), findsNothing);
       // 周期选择器五档齐全。
       for (final period in StatisticsPeriod.values) {
@@ -919,6 +927,14 @@ void main() {
       expect(find.text(expenseCategory.name), findsWidgets);
       expect(find.text('消费洞察'), findsOneWidget);
       expect(find.text('AI 解读'), findsOneWidget);
+      final insightRow = find
+          .ancestor(of: find.text('消费洞察'), matching: find.byType(Row))
+          .first;
+      expect(
+        find.descendant(of: insightRow, matching: find.byType(ZhimaEntryIcon)),
+        findsOneWidget,
+      );
+      expect(find.byType(ZhimaEntryIcon), findsNWidgets(2));
       expect(find.textContaining('本期只记录了 1 笔'), findsOneWidget);
       // 唯一一个分类必然占 100%。
       expect(find.text('100%'), findsOneWidget);

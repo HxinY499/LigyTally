@@ -1,9 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_ai_client/flutter_ai_client.dart';
 
 import '../../../core/branding/app_brand.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/app_page_header.dart';
 
 const _directory = 'assets/branding/zhima';
 
@@ -80,4 +83,67 @@ enum ZhimaAvatar {
   }
 
   String get asset => '$_directory/$name.png';
+
+  /// 入口挂载时用。调用方要跨重建保留同一张时，自己记下返回值。
+  static ZhimaAvatar random() {
+    final values = ZhimaAvatar.values;
+    return values[math.Random().nextInt(values.length)];
+  }
+}
+
+/// 各处 AI 入口共用的小猫头。
+///
+/// 挂载时从 [ZhimaAvatar.values] 里随机一张，同一次挂载中的重绘沿用这一张。
+/// 传入 [avatar] 时固定展示，父组件若改了这个参数就跟着换。
+class ZhimaEntryIcon extends StatefulWidget {
+  const ZhimaEntryIcon({
+    super.key,
+    this.avatar,
+    this.size = kAppHeaderIconSize,
+    this.semanticLabel,
+  });
+
+  final ZhimaAvatar? avatar;
+
+  /// 正方形边长。默认与页头工具图标 [kAppHeaderIconSize] 相同。
+  final double size;
+
+  /// 比页头图标小一档，用于区块标题和列表徽章。
+  static const double inlineSize = 20;
+
+  final String? semanticLabel;
+
+  @override
+  State<ZhimaEntryIcon> createState() => _ZhimaEntryIconState();
+}
+
+class _ZhimaEntryIconState extends State<ZhimaEntryIcon> {
+  late ZhimaAvatar _avatar;
+
+  @override
+  void initState() {
+    super.initState();
+    _avatar = widget.avatar ?? ZhimaAvatar.random();
+  }
+
+  @override
+  void didUpdateWidget(ZhimaEntryIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final avatar = widget.avatar;
+    if (avatar != null) _avatar = avatar;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.semanticLabel;
+    return Image.asset(
+      _avatar.asset,
+      width: widget.size,
+      height: widget.size,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      semanticLabel: label,
+      excludeFromSemantics: label == null,
+    );
+  }
 }
