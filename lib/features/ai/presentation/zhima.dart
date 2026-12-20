@@ -6,7 +6,6 @@ import 'package:flutter_ai_client/flutter_ai_client.dart';
 import '../../../core/branding/app_brand.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../shared/widgets/app_page_header.dart';
 
 const _directory = 'assets/branding/zhima';
 
@@ -99,17 +98,23 @@ class ZhimaEntryIcon extends StatefulWidget {
   const ZhimaEntryIcon({
     super.key,
     this.avatar,
-    this.size = kAppHeaderIconSize,
+    this.size = headerSize,
     this.semanticLabel,
   });
 
   final ZhimaAvatar? avatar;
 
-  /// 正方形边长。默认与页头工具图标 [kAppHeaderIconSize] 相同。
+  /// 正方形边长。页头入口用 [headerSize]，标题和徽章用 [inlineSize]。
   final double size;
 
-  /// 比页头图标小一档，用于区块标题和列表徽章。
-  static const double inlineSize = 20;
+  /// 页头入口边长。
+  ///
+  /// 尖耳朵和四周留白让同样边长的图比旁边 22 的线标显得小。
+  /// 28 落在 40 的热区中央。
+  static const double headerSize = 28;
+
+  /// 标题行和选项徽章的边长，与对话里的头像一致。
+  static const double inlineSize = 24;
 
   final String? semanticLabel;
 
