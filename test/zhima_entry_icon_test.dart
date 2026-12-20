@@ -30,9 +30,29 @@ void main() {
     return (image.image as AssetImage).assetName;
   }
 
+  void expectInside(Rect inner, Rect outer) {
+    expect(inner.left, greaterThanOrEqualTo(outer.left - 0.1));
+    expect(inner.top, greaterThanOrEqualTo(outer.top - 0.1));
+    expect(inner.right, lessThanOrEqualTo(outer.right + 0.1));
+    expect(inner.bottom, lessThanOrEqualTo(outer.bottom + 0.1));
+  }
+
+  void expectCentered(Rect inner, Rect outer) {
+    expect(inner.center.dx, closeTo(outer.center.dx, 0.1));
+    expect(inner.center.dy, closeTo(outer.center.dy, 0.1));
+  }
+
   final heads = ZhimaAvatar.values.map((avatar) => avatar.asset).toSet();
 
   group('ZhimaEntryIcon', () {
+    test('页头 28，内联 24，线标仍是 22', () {
+      expect(ZhimaEntryIcon.headerSize, 28);
+      expect(ZhimaEntryIcon.inlineSize, 24);
+      expect(const ZhimaEntryIcon().size, ZhimaEntryIcon.headerSize);
+      expect(ZhimaEntryIcon.headerSize, lessThan(kAppHeaderActionSize));
+      expect(kAppHeaderIconSize, 22);
+    });
+
     testWidgets('三张头像都能固定展示', (tester) async {
       for (final avatar in ZhimaAvatar.values) {
         await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
@@ -140,9 +160,10 @@ void main() {
         expect(tester.getSize(button), const Size.square(kAppHeaderActionSize));
         final imageRect = tester.getRect(find.byType(Image));
         final buttonRect = tester.getRect(button);
-        expect(imageRect.center.dx, closeTo(buttonRect.center.dx, 0.1));
-        expect(imageRect.center.dy, closeTo(buttonRect.center.dy, 0.1));
-        expect(imageRect.width, kAppHeaderIconSize);
+        expect(imageRect.width, ZhimaEntryIcon.headerSize);
+        expect(imageRect.height, ZhimaEntryIcon.headerSize);
+        expectCentered(imageRect, buttonRect);
+        expectInside(imageRect, buttonRect);
         await tester.tap(button);
         expect(taps, 1);
       }
@@ -224,9 +245,25 @@ void main() {
       );
       expect(heads, contains(before));
       expect(tester.getSize(ai), const Size.square(kAppHeaderActionSize));
+      final aiRect = tester.getRect(ai);
+      final searchRect = tester.getRect(search);
+      expect(aiRect.center.dy, closeTo(searchRect.center.dy, 0.5));
+      final imageRect = tester.getRect(
+        find.descendant(of: ai, matching: find.byType(Image)),
+      );
+      expect(imageRect.width, ZhimaEntryIcon.headerSize);
+      expect(imageRect.height, ZhimaEntryIcon.headerSize);
+      expectCentered(imageRect, aiRect);
+      expectInside(imageRect, aiRect);
+      expect(aiRect.top, greaterThanOrEqualTo(0));
+      expect(aiRect.bottom, lessThanOrEqualTo(kAppHeaderExpandedHeight));
       expect(
-        tester.getRect(ai).center.dy,
-        closeTo(tester.getRect(search).center.dy, 0.5),
+        tester
+            .widget<Icon>(
+              find.descendant(of: search, matching: find.byType(Icon)),
+            )
+            .size,
+        kAppHeaderIconSize,
       );
 
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -280));
@@ -286,9 +323,21 @@ void main() {
         findsNothing,
       );
       expect(tester.getSize(ai), const Size.square(kAppHeaderActionSize));
+      final aiRect = tester.getRect(ai);
+      final delete = find.byTooltip('删除账单');
+      expect(aiRect.center.dy, closeTo(tester.getRect(delete).center.dy, 0.5));
+      final imageRect = tester.getRect(
+        find.descendant(of: ai, matching: find.byType(Image)),
+      );
+      expect(imageRect.width, ZhimaEntryIcon.headerSize);
+      expect(imageRect.height, ZhimaEntryIcon.headerSize);
+      expectCentered(imageRect, aiRect);
+      expectInside(imageRect, aiRect);
+      expect(imageRect.top, greaterThanOrEqualTo(0));
+      expect(imageRect.bottom, lessThanOrEqualTo(kAppHeaderHeight));
       expect(
-        tester.getRect(ai).center.dy,
-        closeTo(tester.getRect(find.byTooltip('删除账单')).center.dy, 0.5),
+        tester.widget<Icon>(find.byIcon(FLucideIcons.trash2)).size,
+        kAppHeaderIconSize,
       );
       expect(
         heads,
@@ -355,8 +404,26 @@ void main() {
       final insightAsset = assetOf(tester, insight);
       expect(heads, contains(headerAsset));
       expect(heads, contains(insightAsset));
-      expect(tester.widget<Image>(header).width, kAppHeaderIconSize);
+      expect(tester.widget<Image>(header).width, ZhimaEntryIcon.headerSize);
+      expect(tester.widget<Image>(header).height, ZhimaEntryIcon.headerSize);
       expect(tester.widget<Image>(insight).width, ZhimaEntryIcon.inlineSize);
+      expect(tester.widget<Image>(insight).height, ZhimaEntryIcon.inlineSize);
+      final headerButton = tester.getRect(find.byTooltip('问问 AI'));
+      final headerRect = tester.getRect(header);
+      expectCentered(headerRect, headerButton);
+      expectInside(headerRect, headerButton);
+      expect(headerRect.top, greaterThanOrEqualTo(0));
+      expect(headerRect.bottom, lessThanOrEqualTo(kAppHeaderExpandedHeight));
+      final titleRect = tester.getRect(find.text('消费洞察'));
+      final insightRect = tester.getRect(insight);
+      final insightRowRect = tester.getRect(insightRow);
+      expect(insightRect.center.dy, closeTo(titleRect.center.dy, 0.5));
+      expect(titleRect.left - insightRect.right, closeTo(7, 0.5));
+      expectInside(insightRect, insightRowRect);
+      expect(
+        tester.widget<Icon>(find.byIcon(FLucideIcons.filter)).size,
+        kAppHeaderIconSize,
+      );
 
       for (final label in ['年', '月', '年']) {
         await tester.tap(find.text(label));
@@ -431,15 +498,25 @@ void main() {
         findsNothing,
       );
       expect(tester.getSize(ai), const Size.square(kAppHeaderActionSize));
-      expect(
-        heads,
-        contains(
-          assetOf(
-            tester,
-            find.descendant(of: ai, matching: find.byType(Image)),
-          ),
-        ),
+      final aiRect = tester.getRect(ai);
+      final image = find.descendant(of: ai, matching: find.byType(Image));
+      final imageRect = tester.getRect(image);
+      expect(imageRect.width, ZhimaEntryIcon.headerSize);
+      expect(imageRect.height, ZhimaEntryIcon.headerSize);
+      expectCentered(imageRect, aiRect);
+      expectInside(imageRect, aiRect);
+      final headerRow = find.ancestor(of: ai, matching: find.byType(Row)).first;
+      final name = find.descendant(
+        of: headerRow,
+        matching: find.text(category.name),
       );
+      expect(imageRect.center.dy, closeTo(tester.getRect(name).center.dy, 0.5));
+      expectInside(aiRect, tester.getRect(headerRow));
+      final sheet = find
+          .ancestor(of: ai, matching: find.byType(Material))
+          .first;
+      expectInside(aiRect, tester.getRect(sheet));
+      expect(heads, contains(assetOf(tester, image)));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);
@@ -481,15 +558,33 @@ void main() {
         tester.widget<ZhimaEntryIcon>(icon).size,
         ZhimaEntryIcon.inlineSize,
       );
+      final image = find.descendant(of: row, matching: find.byType(Image));
+      final imageRect = tester.getRect(image);
+      expect(imageRect.width, ZhimaEntryIcon.inlineSize);
+      expect(imageRect.height, ZhimaEntryIcon.inlineSize);
+      final badge = find
+          .descendant(of: row, matching: find.byType(Container))
+          .first;
+      final badgeRect = tester.getRect(badge);
+      expect(badgeRect.size, const Size.square(32));
+      expectCentered(imageRect, badgeRect);
+      expectInside(imageRect, badgeRect);
+      final labelRect = tester.getRect(find.text('AI页'));
+      expect(labelRect.center.dy, closeTo(imageRect.center.dy, 0.5));
+      expect(labelRect.left - badgeRect.right, closeTo(12, 0.5));
+      final homeRow = find
+          .ancestor(
+            of: find.byIcon(FLucideIcons.home),
+            matching: find.byType(InkWell),
+          )
+          .first;
       expect(
-        heads,
-        contains(
-          assetOf(
-            tester,
-            find.descendant(of: row, matching: find.byType(Image)),
-          ),
-        ),
+        tester.getSize(row).height,
+        closeTo(tester.getSize(homeRow).height, 0.5),
       );
+      expect(tester.widget<Icon>(find.byIcon(FLucideIcons.home)).size, 17);
+      expect(tester.widget<Icon>(find.byIcon(FLucideIcons.squarePen)).size, 17);
+      expect(heads, contains(assetOf(tester, image)));
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);
