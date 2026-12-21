@@ -9,17 +9,18 @@ import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/core/utils/ledger_date.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
 import 'package:ligy_tally/features/ledger/presentation/calendar_screen.dart';
+import 'package:ligy_tally/features/ledger/presentation/transaction_editor.dart';
 
 /// 日历页回归测试。
 ///
-/// 日历是底栏一级页，和明细各管一份月份。这里锁：
+/// 日历从明细页进入，浏览不改变明细月份。这里锁：
 /// 1. 月层级一格一天，格里是**当天**的紧凑金额，不是月合计
 /// 2. 点某天在下方展开当天账单
 /// 3. 横向翻月读到上个月的数
 /// 4. 年层级一格一月，格里是**当月合计**
 /// 5. 点年层级的某个月，落回那个月的月层级
 /// 6. 口径 tab 只有收支 / 结余，格子和合计一起换
-/// 7. 从底栏进日历翻月，回到明细时明细的月份不动
+/// 7. 从明细进日历翻月，回到明细时明细的月份不动
 /// 8. 页头「今」能从其他月回到今天并展开当天
 /// 9. 点当天面板标题行打开记一笔（与明细页日卡 header 同一手势）
 /// 10. 空格日期更淡，和有账的格分开
@@ -85,8 +86,10 @@ void main() {
       overrides: [databaseProvider.overrideWithValue(database)],
       child: MaterialApp(
         theme: buildMaterialTheme(Brightness.light),
-        builder: (context, child) =>
-            FTheme(data: forui, child: FToaster(child: child!)),
+        builder: (context, child) => FTheme(
+          data: forui,
+          child: FToaster(child: child!),
+        ),
         home: home,
       ),
     );
@@ -209,16 +212,24 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('底栏进入日历翻月，明细的月份不动', (tester) async {
+  testWidgets('从明细进入日历翻月，返回后月份不动', (tester) async {
     await pumpShell(tester, await seed());
 
     expect(find.text('明细'), findsOneWidget);
-    expect(find.text('日历'), findsOneWidget);
+    expect(find.text('日历'), findsNothing);
+    expect(find.byTooltip('日历'), findsOneWidget);
+    final tabs = [
+      '明细',
+      '统计',
+      'AI',
+      '设置',
+    ].map((name) => tester.getCenter(find.text(name)).dx).toList();
+    expect(tabs, orderedEquals([...tabs]..sort()));
     expect(find.text('统计'), findsOneWidget);
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('记一笔'), findsOneWidget);
 
-    await tester.tap(find.text('日历'));
+    await tester.tap(find.byTooltip('日历'));
     await settle(tester);
     expect(find.text('记一笔'), findsNothing);
 
@@ -226,12 +237,98 @@ void main() {
     await settle(tester);
     expect(find.text(formatMonth(lastMonth)), findsWidgets);
 
-    await tester.tap(find.text('明细'));
+    await tester.tap(find.byTooltip('返回'));
     await settle(tester);
     expect(find.text(formatMonth(thisMonth)), findsOneWidget);
     expect(find.text(formatMonth(lastMonth)), findsNothing);
     expect(find.text('记一笔'), findsOneWidget);
 
+    await teardownTree(tester);
+  });
+
+  testWidgets('明细从年历选月选日，明确查看才定位；再次打开沿用该月', (tester) async {
+    await pumpShell(tester, await seed());
+    final month = now.month == 3 ? 4 : 3;
+    final day = DateTime(now.year, month, 1);
+    await tester.tap(find.byTooltip('日历'));
+    await settle(tester);
+    await tester.tap(find.byIcon(FLucideIcons.chevronUp));
+    await settle(tester);
+    await tester.tap(find.text('$month 月'));
+    await settle(tester);
+    expect(find.text(formatMonth(day)), findsOneWidget);
+    await tester.tap(find.text('1'));
+    await settle(tester);
+    await tester.ensureVisible(find.text('在明细中查看'));
+    await tester.tap(find.text('在明细中查看'));
+    await settle(tester);
+    expect(find.text(formatMonth(day)), findsOneWidget);
+    expect(find.text(formatDay(day)), findsOneWidget);
+    expect(find.text('当天暂无记录'), findsOneWidget);
+    expect(find.text('补记'), findsOneWidget);
+    await tester.tap(find.byTooltip('日历'));
+    await settle(tester);
+    expect(find.text(formatMonth(day)), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(find.text(formatDay(day)), findsOneWidget);
+    await tester.tap(find.text('补记'));
+    await settle(tester);
+    expect(
+      tester
+          .widget<TransactionEditor>(find.byType(TransactionEditor))
+          .initialDate,
+      day,
+    );
+    await teardownTree(tester);
+  });
+
+  testWidgets('日历浏览不改明细滚动位置，明确查看可定位屏幕外的日卡', (tester) async {
+    final database = await seed();
+    final category = (await database.exportCategories()).firstWhere(
+      (item) => item.kind == 0,
+    );
+    for (var i = 1; i <= 25; i++) {
+      final day = DateTime(now.year, now.month, i);
+      final stamp = day.millisecondsSinceEpoch;
+      await database.saveTransaction(
+        entry: TransactionsCompanion.insert(
+          id: 'day-$i',
+          kind: 0,
+          amountCents: 100,
+          categoryId: category.id,
+          accountingDate: dateKey(day),
+          occurredAt: stamp,
+          createdAt: stamp,
+          updatedAt: stamp,
+        ),
+        newImages: const [],
+        removedImageIds: const {},
+      );
+    }
+    await pumpShell(tester, database);
+    final scroll = tester
+        .widget<CustomScrollView>(find.byType(CustomScrollView))
+        .controller!;
+    scroll.jumpTo(420);
+    await settle(tester);
+    final offset = scroll.offset;
+    expect(offset, greaterThan(0));
+    await tester.tap(find.byTooltip('日历'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('上个月'));
+    await settle(tester);
+    await tester.binding.handlePopRoute();
+    await settle(tester);
+    expect(scroll.offset, closeTo(offset, 1));
+    await tester.tap(find.byTooltip('日历'));
+    await settle(tester);
+    await tester.tap(find.text('1'));
+    await settle(tester);
+    await tester.ensureVisible(find.text('在明细中查看'));
+    await tester.tap(find.text('在明细中查看'));
+    await settle(tester, frames: 18);
+    expect(find.text(formatDay(thisMonth)).hitTestable(), findsOneWidget);
     await teardownTree(tester);
   });
 

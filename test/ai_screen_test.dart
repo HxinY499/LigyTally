@@ -9,6 +9,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
+import 'package:ligy_tally/app/home_shell.dart';
+import 'package:ligy_tally/core/preferences/quick_tally_mode.dart';
 import 'package:ligy_tally/core/appearance/appearance.dart';
 import 'package:ligy_tally/core/database/app_database.dart';
 import 'package:ligy_tally/core/media/image_storage.dart';
@@ -727,6 +729,8 @@ void main() {
     WidgetTester tester,
     Size size, {
     Future<void> Function()? prepare,
+    Widget home = const AiChatScreen(),
+    bool floating = false,
   }) async {
     SharedPreferences.setMockInitialValues({});
     if (prepare != null) await prepare();
@@ -758,15 +762,94 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (floating)
+            navBarStyleProvider.overrideWithValue(NavBarStyle.floating),
           deepSeekKeyStoreProvider.overrideWithValue(_ConfiguredKeyStore()),
           databaseProvider.overrideWithValue(database),
           ledgerServiceProvider.overrideWithValue(ledger),
         ],
-        child: _host(const AiChatScreen()),
+        child: _host(home),
       ),
     );
     await tester.pumpAndSettle();
   }
+
+  testWidgets('从账单进入 AI 带上原账单，悬浮底栏和键盘不会遮住输入框', (tester) async {
+    await pumpConfigured(
+      tester,
+      const Size(390, 844),
+      home: const HomeShell(),
+      floating: true,
+    );
+    await tester.tap(find.textContaining('午饭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('问问 AI'));
+    await tester.pumpAndSettle();
+    final pane = tester.widget<AiChatPane>(find.byType(AiChatPane));
+    expect(pane.entry!.reference, contains('账单详情'));
+    expect(pane.entry!.lookup['id'], isNotEmpty);
+    expect(pane.controller.messages, isEmpty);
+    expect(find.text('明细'), findsOneWidget);
+    final field = find.byType(TextField);
+    expect(
+      tester.getBottomLeft(field).dy,
+      lessThan(tester.getTopLeft(find.text('AI')).dy - 22),
+    );
+    await tester.tap(field);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(field).dy, lessThanOrEqualTo(844 - 320));
+    expect(tester.getBottomLeft(field).dy, greaterThan(844 - 320 - 125));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('启动 AI 和统计提问共用主标签，切页保留草稿且不自动发送', (tester) async {
+    const shares = MethodChannel('com.ligy.ligy_tally/image_shares');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(shares, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(shares, null));
+    await pumpConfigured(
+      tester,
+      const Size(390, 844),
+      home: const HomeShell(),
+      prepare: () async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(launchPagePrefsKey, LaunchPage.ai.name);
+      },
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('明细'), findsOneWidget);
+    expect(find.byType(AiChatPane), findsOneWidget);
+    expect(find.text('记一笔'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('日历'), findsOneWidget);
+    await tester.tap(find.text('统计'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('问问 AI'));
+    await tester.pumpAndSettle();
+    final pane = tester.widget<AiChatPane>(find.byType(AiChatPane));
+    expect(pane.entry!.reference, contains('统计页'));
+    expect(pane.entry!.lookup, contains('excludedCategoryIds'));
+    expect(pane.controller.messages, isEmpty);
+    expect(find.text(pane.entry!.question), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '改写后保留的草稿');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('明细'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('AI'));
+    await tester.pumpAndSettle();
+    expect(find.text('改写后保留的草稿'), findsOneWidget);
+    expect(
+      tester.widget<AiChatPane>(find.byType(AiChatPane)).controller,
+      same(pane.controller),
+    );
+    expect(pane.controller.messages, isEmpty);
+    expect(find.byType(AiChatScreen, skipOffstage: false), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
 
   testWidgets('窄屏空状态不占满输入区，键盘弹起后仍可编辑长草稿及切换模型', (tester) async {
     await pumpConfigured(tester, const Size(320, 640));

@@ -29,14 +29,34 @@ import 'ai_platform_logo.dart';
 import 'ai_settings_screen.dart';
 import 'zhima.dart';
 
+/// 编辑器和分类面板在独立路由上，通过同一 ProviderScope 找到主页。
+final aiTabNavigationProvider = Provider((ref) => AiTabNavigation());
+
+class AiTabNavigation {
+  ValueChanged<AiEntry>? open;
+
+  Future<void> show(BuildContext context, AiEntry entry) async {
+    final select = open;
+    if (select != null) {
+      select(entry);
+      return;
+    }
+    // 独立挂载的页面没有底栏。
+    await Navigator.of(
+      context,
+    ).push<void>(MaterialPageRoute(builder: (_) => AiChatScreen(entry: entry)));
+  }
+}
+
 /// AI 助手的唯一页面。
 ///
 /// 气泡和 Markdown 来自 flutter_ai_elements。
 /// 滚动和页头布局在 [AiChatPane]：记录贴着输入框，不跟页头一起滚。
 class AiChatScreen extends ConsumerStatefulWidget {
-  const AiChatScreen({super.key, this.entry});
+  const AiChatScreen({super.key, this.entry, this.active = true});
 
   final AiEntry? entry;
+  final bool active;
 
   @override
   ConsumerState<AiChatScreen> createState() => _AiChatScreenState();
@@ -160,6 +180,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           settings.autoRecognizeShares &&
           modelAcceptsImages(settings.model);
       if (firstOpen &&
+          widget.active &&
           entry != null &&
           initial.messages.isEmpty &&
           (entry.analyzeNow || automaticImage) &&

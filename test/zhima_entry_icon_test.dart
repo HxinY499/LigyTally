@@ -221,7 +221,7 @@ void main() {
       );
     }
 
-    testWidgets('明细页右上角与搜索按钮对齐，滚动不换头像', (tester) async {
+    testWidgets('明细页日历与搜索对齐，滚动后入口仍可用', (tester) async {
       final database = AppDatabase.forTesting(NativeDatabase.memory());
       addTearDown(database.close);
       await tester.pumpWidget(
@@ -232,46 +232,24 @@ void main() {
       );
       await settle(tester);
 
-      final ai = find.byTooltip('AI 助手');
+      final calendar = find.byTooltip('日历');
       final search = find.byTooltip('搜索');
+      expect(find.byType(ZhimaEntryIcon), findsNothing);
       expect(
-        find.descendant(of: ai, matching: find.byType(ZhimaEntryIcon)),
+        find.descendant(
+          of: calendar,
+          matching: find.byIcon(FLucideIcons.calendarDays),
+        ),
         findsOneWidget,
       );
-      expect(find.byIcon(FLucideIcons.hatGlasses), findsNothing);
-      final before = assetOf(
-        tester,
-        find.descendant(of: ai, matching: find.byType(Image)),
-      );
-      expect(heads, contains(before));
-      expect(tester.getSize(ai), const Size.square(kAppHeaderActionSize));
-      final aiRect = tester.getRect(ai);
-      final searchRect = tester.getRect(search);
-      expect(aiRect.center.dy, closeTo(searchRect.center.dy, 0.5));
-      final imageRect = tester.getRect(
-        find.descendant(of: ai, matching: find.byType(Image)),
-      );
-      expect(imageRect.width, ZhimaEntryIcon.headerSize);
-      expect(imageRect.height, ZhimaEntryIcon.headerSize);
-      expectCentered(imageRect, aiRect);
-      expectInside(imageRect, aiRect);
-      expect(aiRect.top, greaterThanOrEqualTo(0));
-      expect(aiRect.bottom, lessThanOrEqualTo(kAppHeaderExpandedHeight));
+      expect(tester.getSize(calendar), const Size.square(kAppHeaderActionSize));
       expect(
-        tester
-            .widget<Icon>(
-              find.descendant(of: search, matching: find.byType(Icon)),
-            )
-            .size,
-        kAppHeaderIconSize,
+        tester.getCenter(calendar).dy,
+        closeTo(tester.getCenter(search).dy, .5),
       );
-
       await tester.drag(find.byType(CustomScrollView), const Offset(0, -280));
       await tester.pump();
-      expect(
-        assetOf(tester, find.descendant(of: ai, matching: find.byType(Image))),
-        before,
-      );
+      expect(calendar.hitTestable(), findsOneWidget);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);

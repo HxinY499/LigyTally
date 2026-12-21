@@ -496,12 +496,30 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
   Future<void> _askAi() async {
     final original = widget.existing!;
     final tx = original.transaction;
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (_) => AiChatScreen(entry: AiEntry.bill(original)),
-      ),
-    );
-    if (!mounted) return;
+    final entry = AiEntry.bill(original);
+    final occurred = DateTime.fromMillisecondsSinceEpoch(tx.occurredAt);
+    final changed =
+        _noteController.text != tx.note ||
+        _kind != tx.kind ||
+        _categoryId != tx.categoryId ||
+        _amountExpr != (tx.amountCents / 100).toStringAsFixed(2) ||
+        dateKey(_date) != tx.accountingDate ||
+        _time != TimeOfDay.fromDateTime(occurred) ||
+        _pendingImages.isNotEmpty ||
+        _removedImageIds.isNotEmpty ||
+        _place?.latitude != tx.locationLatitude ||
+        _place?.longitude != tx.locationLongitude ||
+        _place?.storedName != tx.locationName ||
+        _locationFetching;
+    if (!changed) {
+      await ref.read(aiTabNavigationProvider).show(context, entry);
+    } else {
+      // 保留未保存的编辑现场，返回后仍要核对原账单是否被助手修改。
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => AiChatScreen(entry: entry)),
+      );
+    }
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) return;
     // 助手可以改账或删除。离开已经过期的编辑页，避免再次保存把旧值写回。
     final latest = await ref.read(databaseProvider).transactionsByIds([tx.id]);
     if (!mounted || latest.firstOrNull?.transaction == tx) return;

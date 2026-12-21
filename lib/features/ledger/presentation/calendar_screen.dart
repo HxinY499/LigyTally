@@ -32,13 +32,12 @@ import 'transaction_editor.dart';
 /// 也能看出周内规律和哪几天压根没记账。所以这里不做趋势 / 占比分析，
 /// 那些是统计页的职责。
 ///
-/// **本页自成一体**：点格子只在页内展开明细，不联动明细页的月份。
-/// 它是底栏上的一级页，不是明细的弹层。跑离当前自然日时，页头「今」拉回来。
+/// 浏览只改变本页。明确选择「在明细中查看」才回传日期。
 class CalendarScreen extends ConsumerStatefulWidget {
   CalendarScreen({super.key, DateTime? initialMonth})
     : initialMonth = _asMonth(initialMonth ?? DateTime.now());
 
-  /// 打开时停在哪个月。底栏入口不传，默认当前自然月。
+  /// 从明细打开时沿用正在查看的月份。
   final DateTime initialMonth;
 
   @override
@@ -120,9 +119,14 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
     }
     final page = _monthPage(_month) + direction;
     if (page < 0 || page >= _kMonthPageCount) return;
+    final duration = context.motion(const Duration(milliseconds: 260));
+    if (duration == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
+      _pageController.jumpToPage(page);
+      return;
+    }
     _pageController.animateToPage(
       page,
-      duration: const Duration(milliseconds: 260),
+      duration: duration,
       curve: Curves.easeOutCubic,
     );
   }
@@ -215,7 +219,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       Scrollable.ensureVisible(
         target,
         alignment: 0.6,
-        duration: const Duration(milliseconds: 280),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : context.motion(const Duration(milliseconds: 280)),
         curve: Curves.easeOutCubic,
       );
     });
@@ -225,7 +231,7 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final selected = _selectedDay;
-    return AppPageHeader(
+    return AppTopBar(
       title: '日历',
       actions: [_TodayAction(onTap: _atToday ? null : _goToday)],
       slivers: [
@@ -1225,6 +1231,12 @@ class _DayDetail extends ConsumerWidget {
                   ),
                 ),
               ),
+              if (Navigator.of(context).canPop())
+                TextButton.icon(
+                  onPressed: () => Navigator.of(context).pop(day),
+                  icon: const Icon(FLucideIcons.receiptText, size: 16),
+                  label: const Text('在明细中查看'),
+                ),
               if (items.isEmpty)
                 const _EmptyDay()
               else
