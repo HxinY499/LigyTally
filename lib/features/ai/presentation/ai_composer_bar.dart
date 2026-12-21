@@ -471,10 +471,16 @@ class _SendButton extends StatelessWidget {
               : onSend,
           child: SizedBox.square(
             dimension: 40,
-            child: Icon(
-              busy ? Icons.stop_rounded : FLucideIcons.arrowUp,
-              size: 20,
-              color: iconColor,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : context.motion(const Duration(milliseconds: 130)),
+              child: Icon(
+                busy ? Icons.stop_rounded : FLucideIcons.arrowUp,
+                size: 20,
+                key: ValueKey(busy),
+                color: iconColor,
+              ),
             ),
           ),
         ),

@@ -11,6 +11,7 @@ import '../../../core/theme/app_theme.dart';
 import '../application/ai_message_share.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_answer_blocks.dart';
+import 'ai_arrival.dart';
 import 'ai_downward_reveal.dart';
 import 'ai_message_share.dart';
 import 'ai_tool_row.dart';
@@ -41,8 +42,6 @@ class AiTurnBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final content = splitAssistantTurn(turn);
     final copyText = content.answer?.text.trim() ?? '';
-    final streaming =
-        working && content.answerMessage?.status == AiMessageStatus.streaming;
     final theme = AiThemeExtension.of(context);
     return DefaultTextStyle.merge(
       style: theme.textStyle.copyWith(color: theme.assistantTextColor),
@@ -56,6 +55,14 @@ class AiTurnBody extends StatelessWidget {
               fixedMs: fixedMs,
               startedAt: startedAt,
             ),
+            if (working && content.process.isEmpty && content.answer == null)
+              const SizedBox(
+                height: 24,
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: AiLoader(),
+                ),
+              ),
             if (content.process.isNotEmpty)
               _WorkProcess(
                 pieces: content.process,
@@ -63,8 +70,17 @@ class AiTurnBody extends StatelessWidget {
                 working: working,
                 hasAnswer: content.answer != null,
               ),
+            for (final call
+                in turn.expand((m) => m.parts).whereType<ToolCallPart>())
+              if (toolCategory(call.toolName) == AiToolCategory.write)
+                _SaveReceipt(
+                  key: ValueKey(call.toolCallId),
+                  call: call,
+                  result: results[call.toolCallId],
+                  working: working,
+                ),
             if (content.answer != null)
-              AiAnswerBlocks(text: content.answer!.text, streaming: streaming),
+              AiAnswerBlocks(text: content.answer!.text),
             if (!working && copyText.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
@@ -81,6 +97,81 @@ class AiTurnBody extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// A receipt comes from the local tool, never from model-authored bills tags.
+class _SaveReceipt extends StatelessWidget {
+  const _SaveReceipt({
+    super.key,
+    required this.call,
+    required this.result,
+    required this.working,
+  });
+  final ToolCallPart call;
+  final ToolResultPart? result;
+  final bool working;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = result?.result;
+    final failed =
+        call.state == ToolCallState.error || (result?.isError ?? false);
+    if (result == null && working && !failed) return const SizedBox.shrink();
+    final count = switch (data) {
+      {'ok': true, 'savedCount': final int n} when !failed && n >= 0 => n,
+      {'ok': true, 'transactionId': final String id}
+          when !failed && id.isNotEmpty =>
+        1,
+      _ => null,
+    };
+    final saved = count != null && count > 0;
+    final cancelled = data is Map && data['error'] == '用户取消了这次操作';
+    final label = saved
+        ? '已记入 $count 笔'
+        : cancelled
+        ? '已取消记账'
+        : count == 0
+        ? '未选中账单'
+        : failed
+        ? '记账出错，请核对账本'
+        : '未收到记账结果，请核对账本';
+    final colors = context.colors;
+    final card = Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: colors.surface,
+          borderRadius: context.radii.chipAll,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              saved ? Icons.check_circle_outline : Icons.info_outline,
+              size: 17,
+              color: saved
+                  ? colors.action
+                  : cancelled || count == 0
+                  ? colors.muted
+                  : colors.danger,
+            ),
+            const SizedBox(width: 6),
+            Flexible(
+              child: Text(
+                label,
+                style: TextStyle(color: colors.ink, fontSize: 14),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return saved
+        ? AiArrival(id: 'receipt-${call.toolCallId}', child: card)
+        : card;
   }
 }
 
@@ -232,7 +323,11 @@ class _WorkProcessState extends State<_WorkProcess> {
       );
     }
     if (part is ToolCallPart) {
-      return AiToolRow(call: part, result: widget.results[part.toolCallId]);
+      return AiToolRow(
+        working: widget.working,
+        call: part,
+        result: widget.results[part.toolCallId],
+      );
     }
     if (part is TextPart) {
       return Padding(

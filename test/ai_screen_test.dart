@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -20,6 +21,8 @@ import 'package:ligy_tally/features/ai/data/ai_chat_store.dart';
 import 'package:ligy_tally/features/ai/data/deepseek_key_store.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_category_confirm_content.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_arrival.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_turn_label.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_screen.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_settings_screen.dart';
 import 'package:ligy_tally/features/ai/presentation/zhima.dart';
@@ -50,6 +53,17 @@ class _ConfiguredKeyStore extends DeepSeekKeyStore {
 
   @override
   Future<void> clearFor(AiPlatform platform) async {}
+}
+
+class _ControlledProvider implements LlmProvider {
+  final events = StreamController<AiStreamEvent>();
+
+  @override
+  Stream<AiStreamEvent> send(
+    AiConversation conversation, {
+    List<ToolDefinition>? tools,
+    AiRequestOptions? options,
+  }) => events.stream;
 }
 
 class _ScriptProvider implements LlmProvider {
@@ -103,6 +117,203 @@ Widget _chatHost(UseChatController controller) {
 }
 
 void main() {
+  for (final reduced in [false, true]) {
+    testWidgets('只有新气泡入场，等待行保留到首段文字（减少动画 $reduced）', (tester) async {
+      tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduced);
+      addTearDown(
+        tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final provider = _ControlledProvider();
+      final controller = UseChatController(
+        provider: provider,
+        initial: AiConversation(
+          id: 'test',
+          messages: [
+            AiMessage.text(id: 'old', role: AiRole.user, text: '历史消息'),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_chatHost(controller));
+      final arrivals = find.descendant(
+        of: find.byType(AiArrival),
+        matching: find.byType(TweenAnimationBuilder<double>),
+      );
+      expect(arrivals, findsNothing);
+      await tester.enterText(find.byType(TextField), '新消息');
+      await tester.pump();
+      await tester.tap(find.byTooltip('发送'));
+      await tester.pump();
+      await tester.pump();
+      expect(arrivals, reduced ? findsNothing : findsOneWidget);
+      expect(find.byTooltip('停止'), findsOneWidget);
+      final header = tester.element(find.byType(AiTurnLabel));
+      provider.events.add(
+        const MessageStarted(messageId: 'reply', role: AiRole.assistant),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(AiLoader), findsOneWidget);
+      provider.events.add(const TextDelta(messageId: 'reply', delta: '第一段'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.textContaining('第一段'), findsOneWidget);
+      expect(tester.element(find.byType(AiTurnLabel)), same(header));
+      expect(find.byType(AiLoader), findsNothing);
+      await tester.tap(find.byTooltip('停止'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('发送'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(_chatHost(controller));
+      expect(arrivals, findsNothing);
+    });
+  }
+
+  testWidgets('流式增长保持阅读位置，回到最新后继续贴底', (tester) async {
+    final provider = _ControlledProvider();
+    final controller = UseChatController(provider: provider);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    unawaited(controller.sendText('长回答'));
+    await tester.pump();
+    provider.events.add(
+      const MessageStarted(messageId: 'reply', role: AiRole.assistant),
+    );
+    provider.events.add(
+      TextDelta(
+        messageId: 'reply',
+        delta: List.generate(50, (i) => '这是回答的第 $i 段文字。').join('\n\n'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    final position = tester
+        .widget<ListView>(find.byType(ListView))
+        .controller!
+        .position;
+    expect(position.pixels, 0);
+    position.jumpTo(120);
+    await tester.pump();
+    await tester.pump();
+    expect(find.byTooltip('回到最新'), findsOneWidget);
+    // The lazy list estimates maxScrollExtent. Check a visible paragraph.
+    final anchor = find.textContaining('第 40 段');
+    final before = tester.getTopLeft(anchor).dy;
+    expect(before, greaterThan(0));
+    provider.events.add(
+      const TextDelta(messageId: 'reply', delta: '\n\n继续补充。'),
+    );
+    await tester.pump();
+    await tester.pump();
+    expect(position.pixels, greaterThan(120));
+    expect(tester.getTopLeft(anchor).dy, closeTo(before, 1));
+    await tester.tap(find.byTooltip('回到最新'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(position.pixels, 0);
+    controller.stop();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('翻阅历史时发送回到底部，切换会话不继承滚动位置或动效', (tester) async {
+    UseChatController history(String name) => UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: name,
+        messages: [
+          for (var i = 0; i < 30; i++)
+            AiMessage.text(
+              id: '$name-$i',
+              role: AiRole.user,
+              text: '$name 的历史消息 $i',
+            ),
+        ],
+      ),
+    );
+    final first = history('甲');
+    final second = history('乙');
+    addTearDown(first.dispose);
+    addTearDown(second.dispose);
+    ScrollPosition position() =>
+        tester.widget<ListView>(find.byType(ListView)).controller!.position;
+    await tester.pumpWidget(_chatHost(first));
+    position().jumpTo(600);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('回到最新'), findsOneWidget);
+    unawaited(first.sendText('新问题'));
+    await tester.pumpAndSettle();
+    expect(position().pixels, 0);
+    expect(find.text('新问题'), findsOneWidget);
+    position().jumpTo(600);
+    await tester.pumpAndSettle();
+    await tester.pumpWidget(_chatHost(second));
+    await tester.pumpAndSettle();
+    expect(position().pixels, 0);
+    expect(find.byTooltip('回到最新'), findsNothing);
+    expect(find.text('乙 的历史消息 29'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(AiArrival),
+        matching: find.byType(TweenAnimationBuilder<double>),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('记账回执只统计成功返回的笔数', (tester) async {
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'ledger',
+        messages: [
+          AiMessage.text(id: 'u', role: AiRole.user, text: '记账'),
+          AiMessage(
+            id: 'a',
+            role: AiRole.assistant,
+            parts: [
+              for (final id in ['saved', 'cancel', 'error', 'pending'])
+                ToolCallPart(
+                  toolCallId: id,
+                  toolName: 'save_transactions',
+                  args: const {'desc': '记账', 'proposedCount': 9},
+                  state: ToolCallState.outputAvailable,
+                ),
+            ],
+          ),
+          const AiMessage(
+            id: 't',
+            role: AiRole.tool,
+            parts: [
+              ToolResultPart(
+                toolCallId: 'saved',
+                result: {'ok': true, 'savedCount': 2, 'proposedCount': 9},
+              ),
+              ToolResultPart(
+                toolCallId: 'cancel',
+                result: {'ok': false, 'error': '用户取消了这次操作'},
+                isError: true,
+              ),
+              ToolResultPart(
+                toolCallId: 'error',
+                result: 'error',
+                isError: true,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    await tester.pump();
+    expect(find.textContaining('已记入'), findsOneWidget);
+    expect(find.text('已记入 2 笔'), findsOneWidget);
+    expect(find.text('已取消记账'), findsOneWidget);
+    expect(find.text('记账出错，请核对账本'), findsOneWidget);
+    expect(find.text('未收到记账结果，请核对账本'), findsOneWidget);
+  });
+
   testWidgets('芝麻按本机时间展示一张小图和一句问候，所有素材都是单帧', (tester) async {
     final assets = {for (final avatar in ZhimaAvatar.values) avatar.asset};
     for (final (hour, greeting, name) in [
