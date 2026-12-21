@@ -29,7 +29,7 @@ import '../shared/widgets/app_widgets.dart';
 /// 换 IndexedStack 为 PageView：左右滑动即可切页，与底部导航双向同步。
 /// 「记一笔」是居中悬浮的主按钮（FAB），落在导航栏上方：
 /// 居中比右下角更适合单手（尤其左手）拇指够到。只在明细出现，
-/// 统计 / AI / 设置都不该被它挡住。
+/// 统计 / 芝麻 / 设置都不该被它挡住。
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
@@ -424,7 +424,7 @@ class _BottomNavBar extends StatefulWidget {
   static const _items = <({IconData? icon, String label})>[
     (icon: FLucideIcons.receiptText, label: '明细'),
     (icon: FLucideIcons.chartPie, label: '统计'),
-    (icon: null, label: 'AI'),
+    (icon: null, label: '芝麻'),
     (icon: FLucideIcons.settings2, label: '设置'),
   ];
 

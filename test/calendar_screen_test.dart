@@ -221,7 +221,7 @@ void main() {
     final tabs = [
       '明细',
       '统计',
-      'AI',
+      '芝麻',
       '设置',
     ].map((name) => tester.getCenter(find.text(name)).dx).toList();
     expect(tabs, orderedEquals([...tabs]..sort()));
