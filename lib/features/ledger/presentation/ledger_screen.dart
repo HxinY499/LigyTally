@@ -17,9 +17,8 @@ import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../../shared/widgets/image_backdrop.dart';
 import '../../../shared/widgets/summary_band.dart';
-import '../../ai/presentation/ai_chat_screen.dart';
-import '../../ai/presentation/zhima.dart';
 import '../application/providers.dart';
+import 'calendar_screen.dart';
 import 'month_picker.dart';
 import 'transaction_editor.dart';
 
@@ -77,19 +76,68 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   }
 
-  void _openAi() {
-    Navigator.of(
-      context,
-    ).push<void>(MaterialPageRoute(builder: (_) => const AiChatScreen()));
+  final _dayAnchor = GlobalKey();
+  String? _calendarDay;
+  bool _pendingReveal = false;
+
+  Future<void> _openCalendar() async {
+    FocusScope.of(context).unfocus();
+    final day = await Navigator.of(context).push<DateTime>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(body: CalendarScreen(initialMonth: _month)),
+      ),
+    );
+    if (!mounted || day == null) return;
+    if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    setState(() {
+      _searching = false;
+      _query = '';
+      _searchController.clear();
+      _month = DateTime(day.year, day.month);
+      _calendarDay = dateKey(day);
+      _pendingReveal = true;
+    });
+  }
+
+  // 日期卡高度随账单笔数、字号变化。逐屏定位到懒加载的目标卡，
+  // 最后只移动明细的纵向列表，避免带动外层 PageView。
+  void _revealDay(String day) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _calendarDay != day ||
+          !widget.active ||
+          !_scrollController.hasClients) {
+        return;
+      }
+      final position = _scrollController.position;
+      if (position.isScrollingNotifier.value) return;
+      final target = _dayAnchor.currentContext?.findRenderObject();
+      if (target != null && target.attached) {
+        position.ensureVisible(target, alignment: 0.25);
+        return;
+      }
+      if (position.extentAfter <= 0 || position.viewportDimension <= 0) return;
+      position.jumpTo(
+        position.pixels +
+            (position.viewportDimension * .8).clamp(0, position.extentAfter),
+      );
+      _revealDay(day);
+    });
   }
 
   Future<void> _pickMonth() async {
     final picked = await showMonthPicker(context, initial: _month);
-    if (picked != null && mounted) setState(() => _month = picked);
+    if (picked != null && mounted) {
+      setState(() {
+        _month = picked;
+        _calendarDay = null;
+      });
+    }
   }
 
   void _toggleSearch() {
     setState(() {
+      _calendarDay = null;
       _searching = !_searching;
       if (!_searching) {
         _query = '';
@@ -211,7 +259,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     return PopScope(
       canPop: !(_selecting && widget.active),
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _exitSelect();
+        if (!didPop && widget.active) _exitSelect();
       },
       child: Stack(
         children: [
@@ -238,10 +286,10 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
             actions: _selecting
                 ? const []
                 : [
-                    AppHeaderAction.mark(
-                      mark: const ZhimaEntryIcon(),
-                      tooltip: 'AI 助手',
-                      onTap: _openAi,
+                    AppHeaderAction(
+                      icon: FLucideIcons.calendarDays,
+                      tooltip: '日历',
+                      onTap: _openCalendar,
                     ),
                     AppHeaderAction(
                       icon: _searching ? FLucideIcons.x : FLucideIcons.search,
@@ -287,6 +335,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                   final imagePaths =
                       imageSnapshot.data ?? const <String, String>{};
                   return StreamBuilder<List<LedgerItem>>(
+                    key: ValueKey(_month),
                     stream: database.watchTransactions(range),
                     builder: (context, snapshot) {
                       if (snapshot.hasError) {
@@ -327,7 +376,8 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                                 .toList();
                       _visibleItems = items;
                       _pruneSelection(items);
-                      if (items.isEmpty) {
+                      final day = _calendarDay;
+                      if (items.isEmpty && day == null) {
                         return SliverToBoxAdapter(
                           child: _MessageState(
                             icon: keyword.isEmpty
@@ -349,7 +399,20 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                             )
                             .add(item);
                       }
+                      if (day != null && _pendingReveal) {
+                        _pendingReveal = false;
+                        _revealDay(day);
+                      }
                       final entries = groups.entries.toList();
+                      if (day != null && !groups.containsKey(day)) {
+                        final index = entries.indexWhere(
+                          (entry) => entry.key.compareTo(day) < 0,
+                        );
+                        entries.insert(
+                          index < 0 ? entries.length : index,
+                          MapEntry(day, const []),
+                        );
+                      }
                       return SliverPadding(
                         // 84 是避开居中悬浮的「记一笔」FAB（52 高 + 16 浮起
                         // 边距 + 余量）。再加上 MediaQuery 的底部留白：贴底档下
@@ -368,6 +431,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                             return Padding(
                               padding: const EdgeInsets.only(bottom: 12),
                               child: _DayCard(
+                                headerKey: group.key == day ? _dayAnchor : null,
                                 day: dateFromKey(group.key),
                                 items: group.value,
                                 imagePaths: imagePaths,
@@ -642,7 +706,9 @@ class _BatchDeleteBar extends StatelessWidget {
 
 /// 一天一张白色圆角大卡：顶部日期条+ 分割线 + 条目列。
 class _DayCard extends ConsumerWidget {
+  final Key? headerKey;
   const _DayCard({
+    this.headerKey,
     required this.day,
     required this.items,
     required this.imagePaths,
@@ -712,6 +778,7 @@ class _DayCard extends ConsumerWidget {
         child: Column(
           children: [
             InkWell(
+              key: headerKey,
               onTap: onTapHeader,
               // 卡片头点击加一笔，反馈配色与账单行统一。
               // 只圆上边两角：卡片头贴着卡片顶部，下边是分割线不该有圆角。
@@ -763,6 +830,12 @@ class _DayCard extends ConsumerWidget {
                 ),
               ),
             ),
+            if (items.isEmpty)
+              ListTile(
+                title: const Text('当天暂无记录'),
+                trailing: onTapHeader == null ? null : const Text('补记'),
+                onTap: onTapHeader,
+              ),
             for (var index = 0; index < items.length; index++) ...[
               if (index > 0)
                 Divider(

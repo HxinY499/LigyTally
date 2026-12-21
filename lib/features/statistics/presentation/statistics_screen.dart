@@ -107,9 +107,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
         '沿用统计页排除分类',
       ].join(' · '),
     );
-    Navigator.of(
-      context,
-    ).push<void>(MaterialPageRoute(builder: (_) => AiChatScreen(entry: entry)));
+    ref.read(aiTabNavigationProvider).show(context, entry);
   }
 
   @override

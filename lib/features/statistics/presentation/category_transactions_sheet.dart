@@ -180,11 +180,7 @@ class _CategoryTransactionsSheetState
                             '${aiDateRange(period.range)} · ${widget.kind == 0 ? "支出" : "收入"}'
                             ' · ${widget.categoryName}，沿用统计页排除分类',
                       );
-                      Navigator.of(context).push<void>(
-                        MaterialPageRoute(
-                          builder: (_) => AiChatScreen(entry: entry),
-                        ),
-                      );
+                      ref.read(aiTabNavigationProvider).show(context, entry);
                     },
                     name: widget.categoryName,
                     color: widget.color,

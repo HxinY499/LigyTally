@@ -16,7 +16,6 @@ import '../features/ai/application/ai_entry.dart';
 import '../features/ai/presentation/ai_chat_images.dart';
 import '../features/ai/presentation/ai_chat_screen.dart';
 import '../features/ledger/application/providers.dart';
-import '../features/ledger/presentation/calendar_screen.dart';
 import '../features/ledger/presentation/ledger_screen.dart';
 import '../features/ledger/presentation/template_sheet.dart';
 import '../features/ledger/presentation/transaction_editor.dart';
@@ -29,7 +28,7 @@ import '../shared/widgets/app_widgets.dart';
 /// 换 IndexedStack 为 PageView：左右滑动即可切页，与底部导航双向同步。
 /// 「记一笔」是居中悬浮的主按钮（FAB），落在导航栏上方：
 /// 居中比右下角更适合单手（尤其左手）拇指够到。只在明细出现，
-/// 日历 / 统计 / 设置都不该被它挡住。
+/// 统计 / AI / 设置都不该被它挡住。
 class HomeShell extends ConsumerStatefulWidget {
   const HomeShell({super.key});
 
@@ -40,10 +39,21 @@ class HomeShell extends ConsumerStatefulWidget {
 class _HomeShellState extends ConsumerState<HomeShell>
     with WidgetsBindingObserver {
   static const _tabLedger = 0;
+  static const _tabAi = 2;
   static const _tabSettings = 3;
 
   final PageController _controller = PageController();
   int _index = 0;
+  AiEntry? _entry;
+  late final AiTabNavigation _navigation;
+
+  void _openAi(AiEntry entry) {
+    // 只处理明确的外部入口。普通切页保留会话和未发出的草稿。
+    final home = ModalRoute.of(context);
+    Navigator.of(context).popUntil((route) => route == home);
+    setState(() => _entry = entry);
+    _jumpTo(_tabAi);
+  }
 
   static const _shares = MethodChannel('com.ligy.ligy_tally/image_shares');
   bool _takingShare = false;
@@ -65,6 +75,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
     }
     _takingShare = true;
     var handled = false;
+    var openedShare = false;
     try {
       do {
         _sharePending = false;
@@ -81,13 +92,18 @@ class _HomeShellState extends ConsumerState<HomeShell>
           if (!mounted || images.length != paths.length || images.isEmpty) {
             continue;
           }
-          unawaited(
-            Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => AiChatScreen(entry: AiEntry.shared(images)),
+          final entry = AiEntry.shared(images);
+          if (!openedShare && ModalRoute.of(context)?.isCurrent == true) {
+            openedShare = true;
+            _openAi(entry);
+          } else {
+            // 系统分享可能打断编辑、确认弹窗或前一批分享，保留原页面。
+            unawaited(
+              Navigator.of(context).push<void>(
+                MaterialPageRoute(builder: (_) => AiChatScreen(entry: entry)),
               ),
-            ),
-          );
+            );
+          }
         } finally {
           for (final path in paths) {
             try {
@@ -120,8 +136,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
   @override
   void initState() {
     super.initState();
+    _navigation = ref.read(aiTabNavigationProvider)..open = _openAi;
     WidgetsBinding.instance.addObserver(this);
-    // 等首帧挂上 Navigator 再读偏好，按启动页面推记账页或 AI 页。
+    // 等首帧挂上 Navigator 再读偏好，按偏好打开记账页或切换到 AI 标签。
     // 只在本次挂载走一次，设置里改选项不会立刻弹页。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -146,14 +163,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
       case LaunchPage.tally:
         await _addTransaction();
       case LaunchPage.ai:
-        await Navigator.of(
-          context,
-        ).push<void>(MaterialPageRoute(builder: (_) => const AiChatScreen()));
+        _jumpTo(_tabAi);
     }
   }
 
   @override
   void dispose() {
+    _navigation.open = null;
     _shares.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
@@ -169,6 +185,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   void _jumpTo(int value) {
     if (value == _index) return;
     HapticFeedback.selectionClick();
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _index = value);
     // 点击底部导航直接跳转，不走滚动动画；滑动切换仍保留 PageView 的滑动动画。
     _controller.jumpToPage(value);
@@ -178,67 +195,111 @@ class _HomeShellState extends ConsumerState<HomeShell>
   Widget build(BuildContext context) {
     final floating = ref.watch(navBarStyleProvider) == NavBarStyle.floating;
     final selecting = ref.watch(ledgerSelectingProvider);
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final safeBottom = MediaQuery.paddingOf(context).bottom;
     final pages = PageView(
       controller: _controller,
-      onPageChanged: (value) => setState(() => _index = value),
+      onPageChanged: (value) {
+        if (_index == value) return;
+        FocusManager.instance.primaryFocus?.unfocus();
+        setState(() => _index = value);
+      },
       physics: const ClampingScrollPhysics(),
       children: [
-        LedgerScreen(active: _index == _tabLedger),
-        const StatisticsScreen(),
-        CalendarScreen(),
+        _KeptTab(child: LedgerScreen(active: _index == _tabLedger)),
+        const _KeptTab(child: StatisticsScreen()),
+        _KeptTab(
+          child: AiChatScreen(
+            key: ObjectKey(_entry),
+            entry: _entry,
+            active: _index == _tabAi,
+          ),
+        ),
         SettingsScreen(active: _index == _tabSettings),
       ],
     );
-    return Scaffold(
-      // 悬浮档要的是内容真的从胶囊底下穿过去，而不是给它留一条空带子——
-      // 留白的方案看起来就是「一条底栏，只是形状改成了胶囊」。
-      extendBody: floating,
-      // 内容穿过去之后，四个一级页必须知道底部有多少高度被盖住了，否则
-      // 最后一张卡会压在胶囊下面。
-      //
-      // 走 MediaQuery 的 padding 而不是从这里往下传一个数：贴底档下 Scaffold
-      // 自己就会把底部安全区从 body 的 MediaQuery 里摘掉（那块留白由底栏自己
-      // 吃），于是页面侧只要一律加上 `paddingOf(context).bottom`，两档就都对了，
-      // 不需要在页面里判断当前是哪一档。
-      body: floating
-          ? Builder(
-              builder: (context) {
-                final media = MediaQuery.of(context);
-                return MediaQuery(
-                  data: media.copyWith(
-                    padding: media.padding.copyWith(
-                      bottom:
-                          media.padding.bottom + _BottomNavBar.floatingOverlap,
-                    ),
-                  ),
-                  child: pages,
-                );
-              },
-            )
-          : pages,
-      // 记一笔：居中悬浮在导航栏上方，只在明细出现。
-      // 日历有自己的「空白天记一笔」，统计和设置更不该被挡住。
-      // 用 centerFloat 而非 centerDocked：docked 会让 FAB 半嵌进栏里，
-      // 四个 tab 时正好压在统计和日历的交界上，嵌进去两边都难受。
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: AnimatedSwitcher(
-        duration: context.motion(const Duration(milliseconds: 200)),
-        transitionBuilder: (child, animation) =>
-            ScaleTransition(scale: animation, child: child),
-        child: _index == _tabLedger && !selecting
-            ? _AddDock(
-                key: const ValueKey('add'),
-                onAdd: _addTransaction,
-                onTemplates: () => showTemplateSheet(context),
-              )
-            : const SizedBox.shrink(key: ValueKey('none')),
-      ),
-      bottomNavigationBar: _BottomNavBar(
-        index: _index,
-        onChange: _jumpTo,
-        floating: floating,
+    return PopScope(
+      canPop: _index != _tabAi,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _index == _tabAi) _jumpTo(_tabLedger);
+      },
+      child: Scaffold(
+        // 悬浮档要的是内容真的从胶囊底下穿过去，而不是给它留一条空带子——
+        // 留白的方案看起来就是「一条底栏，只是形状改成了胶囊」。
+        extendBody: floating,
+        // 内容穿过去之后，四个一级页必须知道底部有多少高度被盖住了，否则
+        // 最后一张卡会压在胶囊下面。
+        //
+        // 走 MediaQuery 的 padding 而不是从这里往下传一个数：贴底档下 Scaffold
+        // 自己就会把底部安全区从 body 的 MediaQuery 里摘掉（那块留白由底栏自己
+        // 吃），于是页面侧只要一律加上 `paddingOf(context).bottom`，两档就都对了，
+        // 不需要在页面里判断当前是哪一档。
+        body: Builder(
+          builder: (context) {
+            final media = MediaQuery.of(context);
+            // extendBody 会把底栏高度写进 padding。输入框仅需避让一次；
+            // 键盘打开时 Scaffold 已经将可用空间缩到键盘上方。
+            final bottom = !floating
+                ? media.padding.bottom
+                : _index == _tabAi
+                ? (keyboardOpen
+                      ? 0.0
+                      : safeBottom + _BottomNavBar.floatingOverlap)
+                : media.padding.bottom + _BottomNavBar.floatingOverlap;
+            return MediaQuery(
+              data: media.copyWith(
+                padding: media.padding.copyWith(bottom: bottom),
+              ),
+              child: pages,
+            );
+          },
+        ),
+        // 记一笔：居中悬浮在导航栏上方，只在明细出现。
+        // AI 的输入框不能被离场中的按钮挡住。
+        // 用 centerFloat 而非 centerDocked：docked 会让 FAB 半嵌进栏里，
+        // 四个 tab 时正好压在统计和 AI 的交界上，嵌进去两边都难受。
+        floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+        floatingActionButton: AnimatedSwitcher(
+          duration: _index == _tabAi
+              ? Duration.zero
+              : context.motion(const Duration(milliseconds: 200)),
+          transitionBuilder: (child, animation) =>
+              ScaleTransition(scale: animation, child: child),
+          child: _index == _tabLedger && !selecting
+              ? _AddDock(
+                  key: const ValueKey('add'),
+                  onAdd: _addTransaction,
+                  onTemplates: () => showTemplateSheet(context),
+                )
+              : const SizedBox.shrink(key: ValueKey('none')),
+        ),
+        bottomNavigationBar: _BottomNavBar(
+          index: _index,
+          onChange: _jumpTo,
+          floating: floating,
+        ),
       ),
     );
+  }
+}
+
+/// 只在第一次到达时构建，跨过相邻页也不销毁会话、月份或滚动位置。
+class _KeptTab extends StatefulWidget {
+  const _KeptTab({required this.child});
+  final Widget child;
+
+  @override
+  State<_KeptTab> createState() => _KeptTabState();
+}
+
+class _KeptTabState extends State<_KeptTab> with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return widget.child;
   }
 }
 
@@ -350,7 +411,7 @@ class _BottomNavBar extends StatelessWidget {
   static const _items = [
     (icon: FLucideIcons.receiptText, label: '明细'),
     (icon: FLucideIcons.chartPie, label: '统计'),
-    (icon: FLucideIcons.calendarDays, label: '日历'),
+    (icon: FLucideIcons.sparkles, label: 'AI'),
     (icon: FLucideIcons.settings2, label: '设置'),
   ];
 
