@@ -25,7 +25,7 @@ void main() {
   });
 
   const shares = MethodChannel('com.ligy.ligy_tally/image_shares');
-  const labels = ['明细', '统计', 'AI', '设置'];
+  const labels = ['明细', '统计', '芝麻', '设置'];
   const heads = {
     'assets/branding/zhima/listening.png',
     'assets/branding/zhima/thinking.png',
@@ -40,7 +40,7 @@ void main() {
   }
 
   Finder navRow() =>
-      find.ancestor(of: find.text('AI'), matching: find.byType(Row)).first;
+      find.ancestor(of: find.text('芝麻'), matching: find.byType(Row)).first;
 
   Finder inNav(Finder matching) =>
       find.descendant(of: navRow(), matching: matching);
@@ -172,23 +172,23 @@ void main() {
     );
 
     final iconState = tester.state(mark);
-    final colors = tester.element(labelOf('AI')).colors;
-    expect(labelColor(tester, 'AI'), colors.muted);
+    final colors = tester.element(labelOf('芝麻')).colors;
+    expect(labelColor(tester, '芝麻'), colors.muted);
     expect(labelColor(tester, '明细'), colors.action);
     expectNavFits(tester, rowHeight: 58, rowBottom: 844 - 34);
 
-    for (final label in ['统计', 'AI', '设置', '明细']) {
+    for (final label in ['统计', '芝麻', '设置', '明细']) {
       await tester.tap(labelOf(label));
       await frames(tester);
       expect(tester.state(mark), same(iconState));
       expect(tester.widget<ZhimaEntryIcon>(mark).avatar, same(avatar));
     }
     expect(labelColor(tester, '明细'), colors.action);
-    expect(labelColor(tester, 'AI'), colors.muted);
+    expect(labelColor(tester, '芝麻'), colors.muted);
 
-    await tester.tap(labelOf('AI'));
+    await tester.tap(labelOf('芝麻'));
     await frames(tester);
-    expect(labelColor(tester, 'AI'), colors.action);
+    expect(labelColor(tester, '芝麻'), colors.action);
     expect(labelColor(tester, '明细'), colors.muted);
     expect(tester.widget<Image>(inNav(find.byType(Image))).color, isNull);
     expect(tester.state(mark), same(iconState));

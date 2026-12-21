@@ -793,7 +793,7 @@ void main() {
     final field = find.byType(TextField);
     expect(
       tester.getBottomLeft(field).dy,
-      lessThan(tester.getTopLeft(find.text('AI')).dy - 22),
+      lessThan(tester.getTopLeft(find.text('芝麻')).dy - 22),
     );
     await tester.tap(field);
     tester.view.viewInsets = const FakeViewPadding(bottom: 320);
@@ -838,7 +838,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('明细'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('AI'));
+    await tester.tap(find.text('芝麻'));
     await tester.pumpAndSettle();
     expect(find.text('改写后保留的草稿'), findsOneWidget);
     expect(
@@ -904,7 +904,9 @@ void main() {
     expect(find.text('AI 可能出错，请核对金额和分类'), findsNothing);
     expect(find.byTooltip('会话列表'), findsNothing);
     expect(find.byTooltip('新建会话'), findsOneWidget);
+    expect(find.byIcon(FLucideIcons.messageSquarePlus), findsOneWidget);
     expect(find.text('新会话'), findsOneWidget);
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
     await tester.tap(find.byTooltip('切换会话'));
     await tester.pumpAndSettle();
@@ -912,9 +914,11 @@ void main() {
     expect(find.text('会话'), findsOneWidget);
     expect(find.text('新建'), findsNothing);
     expect(find.text('新会话'), findsWidgets);
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
     Navigator.of(tester.element(find.text('会话'))).pop();
     await tester.pumpAndSettle();
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
@@ -935,6 +939,118 @@ void main() {
     expect(find.text('低'), findsOneWidget);
     expect(find.text('高'), findsWidgets);
     expect(find.text('最高'), findsOneWidget);
+  });
+
+  testWidgets('底栏芝麻页开关会话列表、切换和新建会话都不出现返回按钮', (tester) async {
+    const shares = MethodChannel('com.ligy.ligy_tally/image_shares');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(shares, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(shares, null));
+
+    await pumpConfigured(
+      tester,
+      const Size(390, 844),
+      home: const HomeShell(),
+      prepare: () async {
+        final store = PrefsChatThreadStore();
+        await store.save('empty', AiConversation.empty('empty'));
+        await store.save(
+          'food',
+          AiConversation(
+            id: 'food',
+            messages: [
+              AiMessage.text(
+                id: 'food-user',
+                role: AiRole.user,
+                text: '上月餐饮花了多少？',
+                createdAt: DateTime(2026, 11, 2, 18, 53),
+              ),
+            ],
+          ),
+        );
+        await store.writeActiveThreadId('empty');
+      },
+    );
+
+    expect(find.text('芝麻'), findsOneWidget);
+    expect(find.text('AI'), findsNothing);
+    await tester.tap(find.text('芝麻'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(FLucideIcons.messageSquarePlus), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+
+    await tester.tap(find.byTooltip('切换会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('会话'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+
+    Navigator.of(tester.element(find.text('会话'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.text('会话'), findsNothing);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+
+    await tester.tap(find.byTooltip('切换会话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('上月餐饮花了多少？'));
+    await tester.pumpAndSettle();
+    expect(find.text('会话'), findsNothing);
+    expect(find.text('上月餐饮花了多少？'), findsWidgets);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+
+    await tester.tap(find.byTooltip('新建会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('新会话'), findsWidgets);
+    expect(find.byTooltip('返回'), findsNothing);
+    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('推入的芝麻对话在会话列表开关后仍能返回', (tester) async {
+    await pumpConfigured(
+      tester,
+      const Size(390, 844),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(builder: (_) => const AiChatScreen()),
+              ),
+              child: const Text('打开芝麻'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byTooltip('返回'), findsNothing);
+    await tester.tap(find.text('打开芝麻'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('返回'), findsOneWidget);
+    expect(find.byIcon(FLucideIcons.messageSquarePlus), findsOneWidget);
+
+    await tester.tap(find.byTooltip('切换会话'));
+    await tester.pumpAndSettle();
+    expect(find.text('会话'), findsOneWidget);
+    expect(find.byTooltip('返回'), findsOneWidget);
+
+    Navigator.of(tester.element(find.text('会话'))).pop();
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('返回'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.text('打开芝麻'), findsOneWidget);
+    expect(find.byType(AiChatScreen), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
   });
 
   testWidgets('会话列表可以切换、高亮当前会话，并进入选择', (tester) async {

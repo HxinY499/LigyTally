@@ -531,7 +531,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       ),
       if (chatting)
         AppHeaderAction(
-          icon: FLucideIcons.squarePen,
+          icon: FLucideIcons.messageSquarePlus,
           tooltip: '新建会话',
           onTap: () => unawaited(_newConversation()),
         ),

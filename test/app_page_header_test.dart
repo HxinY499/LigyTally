@@ -210,6 +210,53 @@ void main() {
         greaterThanOrEqualTo(kAppHeaderHeight),
       );
     });
+
+    testWidgets('根路由上打开弹层不会留下返回箭头', (tester) async {
+      await tester.pumpWidget(host(const _SheetPage()));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+
+      await tester.tap(find.text('打开弹层'));
+      await tester.pumpAndSettle();
+      expect(find.text('弹层'), findsOneWidget);
+      expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+
+      Navigator.of(tester.element(find.text('弹层'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.text('弹层'), findsNothing);
+      expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
+    });
+
+    testWidgets('推入的二级页在弹层开关后仍保留返回', (tester) async {
+      await tester.pumpWidget(
+        host(
+          Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const _SheetPage()),
+                  ),
+                  child: const Text('进入'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('进入'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(FLucideIcons.chevronLeft), findsOneWidget);
+
+      await tester.tap(find.text('打开弹层'));
+      await tester.pumpAndSettle();
+      expect(find.text('弹层'), findsOneWidget);
+      expect(find.byIcon(FLucideIcons.chevronLeft), findsOneWidget);
+
+      Navigator.of(tester.element(find.text('弹层'))).pop();
+      await tester.pumpAndSettle();
+      expect(find.byIcon(FLucideIcons.chevronLeft), findsOneWidget);
+    });
   });
 
   testWidgets('搜索框模式：页头固定为紧凑高度，输入框不被缩放', (tester) async {
@@ -342,4 +389,35 @@ void main() {
       reason: '滚动区止于面板上沿，二者不重叠',
     );
   });
+}
+
+/// 打开弹层前先 setState，复现「弹层还在栈上时页头被重建」的时序。
+class _SheetPage extends StatefulWidget {
+  const _SheetPage();
+
+  @override
+  State<_SheetPage> createState() => _SheetPageState();
+}
+
+class _SheetPageState extends State<_SheetPage> {
+  Future<void> _open() async {
+    setState(() {});
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (_) =>
+          const SizedBox(height: 240, child: Center(child: Text('弹层'))),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: AppTopBar(
+        title: '页头',
+        body: Center(
+          child: TextButton(onPressed: _open, child: const Text('打开弹层')),
+        ),
+      ),
+    );
+  }
 }

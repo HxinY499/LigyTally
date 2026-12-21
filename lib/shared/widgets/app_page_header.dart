@@ -660,6 +660,10 @@ class AppTopBar extends StatelessWidget {
   Widget build(BuildContext context) {
     assert(slivers.isNotEmpty || body != null, 'slivers 与 body 至少提供一个');
     assert(body == null || slivers.isEmpty, 'body 不进页头的滚动体');
+    // 弹层和本页共用一条 Navigator。canPop() 在弹层在栈上时也是 true，
+    // 页头若在这个窗口里重建，关闭弹层后路由不会重画已缓存的页面，返回箭头就留下了。
+    // 跟 AppBar 一样，只在这条路由自己意味着返回时才显示。
+    final showBack = ModalRoute.of(context)?.impliesAppBarDismissal ?? false;
     final Widget page;
     if (body != null) {
       page = Column(
@@ -668,7 +672,7 @@ class AppTopBar extends StatelessWidget {
             title: title,
             center: center,
             actions: actions,
-            showBack: Navigator.of(context).canPop(),
+            showBack: showBack,
             // 刻意把**没解析过**的值传下去：页头要能分清「调用方没指定」和
             // 「调用方指定了透明」——前者在壁纸模式下需要自带一层蒙版，
             // 后者（记一笔页）绝不能被糊住。解析成 canvas 再传，这两种就
@@ -686,7 +690,7 @@ class AppTopBar extends StatelessWidget {
           AppHeaderSliver(
             title: title,
             actions: actions,
-            showBack: Navigator.of(context).canPop(),
+            showBack: showBack,
             collapsible: false,
             // 没解析过的值：页头要分清「调用方没指定」和「调用方指定了透明」。
             // 前者在壁纸模式下自带蒙版，后者（记一笔页）不能被糊住。
