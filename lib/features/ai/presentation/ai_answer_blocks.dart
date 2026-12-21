@@ -3,13 +3,25 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 
 import '../application/ai_turn_format.dart';
 import 'ai_chart_card.dart';
+import 'ai_share_cards.dart';
 import 'ai_transaction_cards.dart';
 
 /// 回答正文。账单和图表标记画在它们出现的位置。
 class AiAnswerBlocks extends StatelessWidget {
-  const AiAnswerBlocks({super.key, required this.text});
+  const AiAnswerBlocks({
+    super.key,
+    required this.text,
+    required this.messageId,
+    required this.cards,
+    this.onCardReady,
+  });
 
   final String text;
+  final String messageId;
+  final AiShareCards cards;
+
+  /// 只在分享预览时提供，优先展示已固定的卡片。
+  final VoidCallback? onCardReady;
 
   @override
   Widget build(BuildContext context) {
@@ -18,26 +30,33 @@ class AiAnswerBlocks extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        for (final block in blocks)
-          switch (block) {
-            // Streaming MarkdownTextRenderer uses a separate typewriter.
-            // Paint each controller snapshot directly, including the first.
-            AiAnswerTextBlock(:final text) =>
-              text.trim().isEmpty
-                  ? const SizedBox.shrink()
-                  : AiResponse(text: text),
-            AiAnswerBillsBlock(:final ids) => Padding(
-              key: ValueKey('bills-${ids.join(',')}'),
-              padding: const EdgeInsets.only(top: 4, bottom: 8),
-              child: AiTransactionCards(ids: ids),
-            ),
-            AiAnswerChartBlock(:final spec) => Padding(
-              key: ValueKey('chart-${spec.identityKey}'),
-              padding: const EdgeInsets.only(top: 6, bottom: 10),
-              child: AiChartCard(spec: spec),
-            ),
-          },
+        for (final (index, block) in blocks.indexed)
+          if (block is AiAnswerTextBlock)
+            AiResponse(text: block.text)
+          else
+            _card(index, block),
       ],
+    );
+  }
+
+  Widget _card(int index, AiAnswerBlock block) {
+    final slot = cardKey(messageId, index, block);
+    final snapshot = onCardReady == null ? null : cards[slot];
+    return Padding(
+      key: ValueKey(slot),
+      padding: block is AiAnswerBillsBlock
+          ? const EdgeInsets.only(top: 4, bottom: 8)
+          : const EdgeInsets.only(top: 6, bottom: 10),
+      child:
+          snapshot?.view ??
+          AiCardScope(
+            slot: slot,
+            cards: cards,
+            onReady: onCardReady,
+            child: block is AiAnswerBillsBlock
+                ? AiTransactionCards(ids: block.ids)
+                : AiChartCard(spec: (block as AiAnswerChartBlock).spec),
+          ),
     );
   }
 }

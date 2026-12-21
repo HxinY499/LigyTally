@@ -6,6 +6,7 @@ import 'package:flutter_ai_client/flutter_ai_client.dart';
 import '../../../core/branding/app_brand.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
+import '../application/ai_turn_format.dart';
 
 const _directory = 'assets/branding/zhima';
 
@@ -65,20 +66,7 @@ enum ZhimaAvatar {
   /// 只看本轮的工具结果，不能从模型回复中的“记好了”推断已落账。
   static ZhimaAvatar forTurn(List<AiMessage> turn, {required bool working}) {
     if (working) return thinking;
-    for (final message in turn) {
-      if (message.role != AiRole.tool) continue;
-      for (final part in message.parts.whereType<ToolResultPart>()) {
-        if (part.isError) continue;
-        final result = part.result;
-        if (result is! Map || result['ok'] != true) continue;
-        if (result['savedCount'] case num count when count > 0) return saved;
-        if (result['updatedCount'] case num count when count > 0) return saved;
-        if (result['transactionId'] is String && result['changed'] != false) {
-          return saved;
-        }
-      }
-    }
-    return listening;
+    return turnWasSaved(turn) ? saved : listening;
   }
 
   String get asset => '$_directory/$name.png';

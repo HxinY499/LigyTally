@@ -8,16 +8,14 @@ import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
-import '../application/ai_message_share.dart';
 import '../application/ai_entry.dart';
-import '../application/ai_context_usage.dart';
-import '../application/ai_platform.dart';
+import '../application/ai_message_share.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_arrival.dart';
 import 'ai_chat_scroll.dart';
 import 'ai_composer_bar.dart';
-import 'ai_context_usage_button.dart';
 import 'ai_message_share.dart';
+import 'ai_share_cards.dart';
 import 'ai_turn_body.dart';
 import 'ai_user_message.dart';
 
@@ -92,6 +90,7 @@ class AiChatPane extends StatefulWidget {
 }
 
 class _AiChatPaneState extends State<AiChatPane> {
+  final AiShareCards _cards = {};
   final ScrollController _scroll = AiChatScrollController();
   late int _messageCount;
   String? _sentId;
@@ -116,6 +115,7 @@ class _AiChatPaneState extends State<AiChatPane> {
     if (oldWidget.controller == widget.controller) return;
     oldWidget.controller.removeListener(_onChat);
     widget.controller.addListener(_onChat);
+    _cards.clear();
     _messageCount = widget.controller.messages.length;
     _status = widget.controller.status;
     _showJump = false;
@@ -213,38 +213,18 @@ class _AiChatPaneState extends State<AiChatPane> {
         // 把页头、错误条和系统键盘以外的实际空间传给输入区。
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListenableBuilder(
-                listenable: widget.controller,
-                builder: (context, _) {
-                  final usage = latestTurnUsage(widget.controller.messages);
-                  if (usage == null) return const SizedBox.shrink();
-                  return AiContextUsageButton(
-                    usage: usage,
-                    contextTokens: aiModelById(
-                      widget.model ?? '',
-                    )?.contextTokens,
-                  );
-                },
-              ),
-              Flexible(
-                child: AiComposerBar(
-                  controller: widget.controller,
-                  entry: widget.entry,
-                  onDraftChanged: (value) {
-                    if (_hasDraft != value) setState(() => _hasDraft = value);
-                  },
-                  hintText: widget.hintText,
-                  onPickAttachment: widget.onPickAttachment,
-                  model: widget.model,
-                  onPickModel: widget.onPickModel,
-                  reasoningLabel: widget.reasoningLabel,
-                  onPickReasoning: widget.onPickReasoning,
-                ),
-              ),
-            ],
+          child: AiComposerBar(
+            controller: widget.controller,
+            entry: widget.entry,
+            onDraftChanged: (value) {
+              if (_hasDraft != value) setState(() => _hasDraft = value);
+            },
+            hintText: widget.hintText,
+            onPickAttachment: widget.onPickAttachment,
+            model: widget.model,
+            onPickModel: widget.onPickModel,
+            reasoningLabel: widget.reasoningLabel,
+            onPickReasoning: widget.onPickReasoning,
           ),
         ),
       ],
@@ -274,6 +254,16 @@ class _AiChatPaneState extends State<AiChatPane> {
               },
             )
           : _transcript(),
+    );
+  }
+
+  void _share(String id) {
+    final chat = widget.controller;
+    showAiSharePicker(
+      context,
+      messages: shareMessages(chat.messages, busy: chat.status.isBusy),
+      anchorId: id,
+      cards: Map.of(_cards),
     );
   }
 
@@ -334,6 +324,8 @@ class _AiChatPaneState extends State<AiChatPane> {
               ? <AiMessage>[]
               : messagesInTurn(message, messages);
           final body = AiTurnBody(
+            cards: _cards,
+            onShare: () => _share(turn.first.id),
             turn: turn,
             results: toolResultsIn(turn),
             working: working,
@@ -348,33 +340,27 @@ class _AiChatPaneState extends State<AiChatPane> {
             child: index == 0 ? AiReplyAnchor(child: body) : body,
           );
         }
-        final shareable =
-            message.status != AiMessageStatus.streaming &&
-            userMessageIsShareable(message);
+        // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
+        final visible = message.copyWith(
+          parts: message.parts.where((part) => part is! DataPart).toList(),
+        );
         return AiArrivalScope(
           key: ValueKey(row.key),
           seen: seen,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              AiArrival(
-                id: 'bubble',
-                bubble: true,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: AiArrival(
+              id: 'bubble',
+              bubble: true,
+              child: AiUserActions(
+                message: visible,
+                onShare: () => _share(message.id),
                 child: AiUserMessage(
                   key: ValueKey(message.id),
-                  // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
-                  message: message.copyWith(
-                    parts: message.parts
-                        .where((part) => part is! DataPart)
-                        .toList(),
-                  ),
+                  message: visible,
                 ),
               ),
-              if (shareable)
-                AiMessageShareButton.user(message: message)
-              else
-                const SizedBox(height: 12),
-            ],
+            ),
           ),
         );
       },

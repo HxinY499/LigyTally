@@ -18,6 +18,7 @@ import '../../statistics/presentation/stats_design.dart';
 import '../../statistics/presentation/stats_exclusion.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_arrival.dart';
+import 'ai_share_cards.dart';
 
 /// AI 回答正文 `<chart>` 标记渲染的实时统计图卡。
 ///
@@ -82,7 +83,9 @@ class _AiChartCardState extends ConsumerState<AiChartCard> {
     return StreamBuilder<List<CategoryEntry>>(
       stream: database.watchAllCategories(activeOnly: false),
       builder: (context, catSnap) {
-        final categories = catSnap.data ?? const <CategoryEntry>[];
+        if (catSnap.hasError) return _unavailable(context);
+        final categories = catSnap.data;
+        if (categories == null) return const SizedBox.shrink();
         return switch (widget.spec.type) {
           AiChartType.trend => _TrendCard(
             spec: widget.spec,
@@ -110,42 +113,52 @@ class _AiChartCardState extends ConsumerState<AiChartCard> {
   }
 }
 
+Widget _unavailable(BuildContext context) =>
+    AiCardScope.unavailable(context, '暂无图表数据');
+
 class _ChartShell extends StatelessWidget {
-  final String id;
   const _ChartShell({
     required this.id,
     required this.title,
     required this.caption,
+    required this.summary,
     required this.child,
+    this.shareChild,
   });
 
+  final String id;
   final String title;
   final String caption;
+  final String summary;
   final Widget child;
+  final Widget? shareChild;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return AiArrival(
-      id: 'chart-$id',
-      child: Material(
-        color: colors.surface,
-        shape: context.radii.cardShape(),
-        clipBehavior: Clip.antiAlias,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              StatsSectionHeader(title: title, caption: caption),
-              const SizedBox(height: 14),
-              child,
-            ],
-          ),
+    Widget frame(Widget content) => Material(
+      color: colors.surface,
+      shape: context.radii.cardShape(),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            StatsSectionHeader(title: title, caption: caption),
+            const SizedBox(height: 14),
+            content,
+          ],
         ),
       ),
     );
+    final live = frame(child);
+    AiCardScope.record(context, (
+      text: '$title · $caption\n$summary',
+      view: shareChild == null ? live : frame(shareChild!),
+    ));
+    return AiArrival(id: 'chart-$id', child: live);
   }
 }
 
@@ -195,8 +208,10 @@ class _TrendCard extends StatelessWidget {
         excludedCategoryIds: excludedIds,
       ),
       builder: (context, snapshot) {
+        if (snapshot.hasError) return _unavailable(context);
         final raw = snapshot.data;
-        if (raw == null || raw.isEmpty) return const SizedBox.shrink();
+        if (raw == null) return const SizedBox.shrink();
+        if (raw.isEmpty) return _unavailable(context);
 
         if (groupByMonth) {
           final months = _monthsBetween(spec.from, spec.to);
@@ -225,7 +240,7 @@ class _TrendCard extends StatelessWidget {
               }
               return (spec.kind == 1 ? bar.incomeCents : bar.expenseCents) > 0;
             });
-            if (!hasData) return const SizedBox.shrink();
+            if (!hasData) return _unavailable(context);
 
             final now = DateTime.now();
             final lastMonth = months.last;
@@ -236,6 +251,16 @@ class _TrendCard extends StatelessWidget {
               id: spec.identityKey,
               title: spec.title ?? defaultTitle,
               caption: captionParts.join(' · '),
+              summary: bars
+                  .map((bar) {
+                    final cents = switch (spec.kind) {
+                      1 => bar.incomeCents,
+                      2 => bar.incomeCents - bar.expenseCents,
+                      _ => bar.expenseCents,
+                    };
+                    return '${bar.label} ${formatMoney(cents)}';
+                  })
+                  .join('、'),
               child: SizedBox(
                 height: 176,
                 child: PeriodBarChart(
@@ -252,12 +277,20 @@ class _TrendCard extends StatelessWidget {
         final hasData = raw.any(
           (p) => (lineKind == 0 ? p.expenseCents : p.incomeCents) > 0,
         );
-        if (!hasData) return const SizedBox.shrink();
+        if (!hasData) return _unavailable(context);
 
         return _ChartShell(
           id: spec.identityKey,
           title: spec.title ?? defaultTitle,
           caption: captionParts.join(' · '),
+          summary: raw
+              .map((point) {
+                final cents = lineKind == 0
+                    ? point.expenseCents
+                    : point.incomeCents;
+                return '${point.bucket} ${formatMoney(cents)}';
+              })
+              .join('、'),
           child: SizedBox(
             height: 168,
             child: TrendLineChart(points: raw, kind: lineKind),
@@ -380,61 +413,80 @@ class _CategoryCardState extends State<_CategoryCard> {
     return StreamBuilder<List<CategoryTotal>>(
       stream: stream,
       builder: (context, snapshot) {
+        if (snapshot.hasError) return _unavailable(context);
         final totals = snapshot.data;
-        if (totals == null || totals.isEmpty) return const SizedBox.shrink();
+        if (totals == null) return const SizedBox.shrink();
+        if (totals.isEmpty) return _unavailable(context);
         final stats = StatsTokens.of(context);
         final totalCents = totals.fold<int>(
           0,
           (s, item) => s + item.totalCents,
         );
-        if (totalCents <= 0) return const SizedBox.shrink();
+        if (totalCents <= 0) return _unavailable(context);
         final slices = _buildSlices(totals, stats);
         final validSelected = _selected >= 0 && _selected < slices.length
             ? _selected
             : -1;
 
+        Widget chart(ValueChanged<int>? select) {
+          final donut = SizedBox(
+            width: 156,
+            child: CategoryDonut(
+              slices: slices,
+              totalCents: totalCents,
+              centerLabel: parentName ?? '总$kindLabel',
+              selectedIndex: validSelected,
+              onSelect: select ?? (_) {},
+            ),
+          );
+          final legend = Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < slices.length; i++)
+                _SliceLegendItem(
+                  slice: slices[i],
+                  ratio: slices[i].cents / totalCents,
+                  dimmed: validSelected >= 0 && validSelected != i,
+                  onTap: () => select?.call(validSelected == i ? -1 : i),
+                ),
+            ],
+          );
+          return LayoutBuilder(
+            builder: (context, room) {
+              final legendWidth =
+                  28 + MediaQuery.textScalerOf(context).scale(76);
+              if (room.maxWidth < 162 + legendWidth) {
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [donut, legend],
+                );
+              }
+              return Row(
+                children: [
+                  donut,
+                  const SizedBox(width: 6),
+                  Expanded(child: legend),
+                ],
+              );
+            },
+          );
+        }
+
         return _ChartShell(
           id: spec.identityKey,
           title: spec.title ?? defaultTitle,
           caption: captionParts.join(' · '),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 156,
-                child: CategoryDonut(
-                  slices: slices,
-                  totalCents: totalCents,
-                  centerLabel: parentName ?? '总$kindLabel',
-                  selectedIndex: validSelected,
-                  onSelect: (index) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _selected = index);
-                  },
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var i = 0; i < slices.length; i++)
-                      _SliceLegendItem(
-                        slice: slices[i],
-                        ratio: slices[i].cents / totalCents,
-                        dimmed: validSelected >= 0 && validSelected != i,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(
-                            () => _selected = validSelected == i ? -1 : i,
-                          );
-                        },
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
+          summary: [
+            '总$kindLabel ${formatMoney(totalCents)}',
+            for (final slice in slices)
+              '${slice.label} ${formatMoney(slice.cents)}（${(slice.cents * 100 / totalCents).toStringAsFixed(0)}%）',
+          ].join('\n'),
+          shareChild: chart(null),
+          child: chart((index) {
+            HapticFeedback.selectionClick();
+            setState(() => _selected = index);
+          }),
         );
       },
     );
@@ -555,31 +607,42 @@ class _DeltaCardState extends State<_DeltaCard> {
         excludedCategoryIds: widget.excludedIds,
       ),
       builder: (context, snapshot) {
+        if (snapshot.hasError) return _unavailable(context);
         final deltas = snapshot.data;
         if (deltas == null) return const SizedBox.shrink();
         final changed = deltas.where((d) => d.deltaCents != 0).toList()
           ..sort((a, b) => b.deltaCents.abs().compareTo(a.deltaCents.abs()));
-        if (changed.isEmpty) return const SizedBox.shrink();
+        if (changed.isEmpty) return _unavailable(context);
 
         final visible = _expanded
             ? changed
             : changed.take(_collapsedLimit).toList();
         final stats = StatsTokens.of(context);
 
+        final rows = [
+          for (final item in visible)
+            _CompactDeltaRow(
+              item: item,
+              kind: kind,
+              grouped: widget.grouped,
+              stats: stats,
+            ),
+        ];
         return _ChartShell(
           id: spec.identityKey,
           title: spec.title ?? '$kindLabel分类变化',
           caption: captionParts.join(' · '),
+          summary: visible
+              .map(
+                (item) =>
+                    '${item.name} ${formatMoney(item.comparisonCents, grouped: widget.grouped)} → ${formatMoney(item.currentCents, grouped: widget.grouped)}',
+              )
+              .join('\n'),
+          shareChild: Column(mainAxisSize: MainAxisSize.min, children: rows),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final item in visible)
-                _CompactDeltaRow(
-                  item: item,
-                  kind: kind,
-                  grouped: widget.grouped,
-                  stats: stats,
-                ),
+              ...rows,
               if (changed.length > _collapsedLimit)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),

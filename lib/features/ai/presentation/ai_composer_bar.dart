@@ -8,8 +8,11 @@ import 'package:forui/forui.dart';
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/app_widgets.dart';
+import '../application/ai_context_usage.dart';
 import '../application/ai_entry.dart';
 import '../application/ai_platform.dart';
+import 'ai_chat_images.dart';
+import 'ai_context_usage_button.dart';
 import 'ai_platform_logo.dart';
 
 /// 底部输入条。
@@ -137,6 +140,13 @@ class _AiComposerBarState extends State<AiComposerBar> {
       builder: (context, _) {
         final busy = widget.controller.status.isBusy;
         final expanded = _expanded;
+        final usage = latestTurnUsage(widget.controller.messages);
+        final usageButton = usage == null
+            ? null
+            : AiContextUsageButton(
+                usage: usage,
+                contextTokens: aiModelById(widget.model ?? '')?.contextTokens,
+              );
         final sharing =
             widget.entry?.images.isNotEmpty == true &&
             widget.controller.messages.isEmpty &&
@@ -181,8 +191,8 @@ class _AiComposerBarState extends State<AiComposerBar> {
                   padding: const EdgeInsets.only(bottom: 8),
                   child: _AttachmentStrip(
                     files: _attachments,
-                    onRemove: (file) {
-                      _attachments.remove(file);
+                    onRemove: (index) {
+                      _attachments.removeAt(index);
                       _rebuild();
                     },
                   ),
@@ -248,6 +258,7 @@ class _AiComposerBarState extends State<AiComposerBar> {
                                       ],
                                     ),
                                   ),
+                                  ?usageButton,
                                   if (sharing && !busy)
                                     FilledButton(
                                       style: FilledButton.styleFrom(
@@ -291,6 +302,7 @@ class _AiComposerBarState extends State<AiComposerBar> {
                                   child: _field(expanded: false),
                                 ),
                               ),
+                              ?usageButton,
                               _SendButton(
                                 busy: busy,
                                 enabled: busy || canSend,
@@ -493,7 +505,7 @@ class _AttachmentStrip extends StatelessWidget {
   const _AttachmentStrip({required this.files, required this.onRemove});
 
   final List<FilePart> files;
-  final ValueChanged<FilePart> onRemove;
+  final ValueChanged<int> onRemove;
 
   @override
   Widget build(BuildContext context) {
@@ -502,7 +514,7 @@ class _AttachmentStrip extends StatelessWidget {
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          for (final file in files)
+          for (final (index, file) in files.indexed)
             Padding(
               padding: const EdgeInsetsDirectional.only(end: 10),
               child: Stack(
@@ -510,13 +522,24 @@ class _AttachmentStrip extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.only(top: 6, right: 6),
-                    child: ClipRRect(
-                      borderRadius: context.radii.blockAll,
-                      child: SizedBox.square(
-                        dimension: 52,
-                        child: file.bytes != null
-                            ? Image.memory(file.bytes!, fit: BoxFit.cover)
-                            : ColoredBox(color: colors.primarySoft),
+                    child: AiPhotoPreview(
+                      files: files,
+                      index: index,
+                      child: ClipRRect(
+                        borderRadius: context.radii.blockAll,
+                        child: SizedBox.square(
+                          dimension: 52,
+                          child: file.bytes?.isNotEmpty == true
+                              ? Image.memory(
+                                  file.bytes!,
+                                  fit: BoxFit.cover,
+                                  errorBuilder: (_, _, _) => Icon(
+                                    FLucideIcons.imageOff,
+                                    color: colors.muted,
+                                  ),
+                                )
+                              : ColoredBox(color: colors.primarySoft),
+                        ),
                       ),
                     ),
                   ),
@@ -528,7 +551,7 @@ class _AttachmentStrip extends StatelessWidget {
                       shape: const CircleBorder(),
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
-                        onTap: () => onRemove(file),
+                        onTap: () => onRemove(index),
                         customBorder: const CircleBorder(),
                         child: SizedBox.square(
                           dimension: 22,

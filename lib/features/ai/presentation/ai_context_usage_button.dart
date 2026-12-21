@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_ai_client/flutter_ai_client.dart';
+import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/color_shift.dart';
 import '../application/ai_context_usage.dart';
 
-/// 输入框上方的上下文占用。数字来自最近一次回复里的 `usage`。
+/// 输入框内的上下文用量入口。与发送按钮同高，详细数字放在点开的面板里。
 class AiContextUsageButton extends StatelessWidget {
   const AiContextUsageButton({
     super.key,
@@ -22,43 +23,30 @@ class AiContextUsageButton extends StatelessWidget {
     final colors = context.colors;
     final used = occupiedTokens(usage);
     final limit = contextTokens;
-    final label = limit == null
-        ? formatTokenCount(used)
-        : formatContextShare(used, limit);
-    return Align(
-      alignment: Alignment.centerRight,
-      child: Tooltip(
-        message: '上下文',
-        child: InkWell(
-          onTap: () => _open(context),
-          borderRadius: context.radii.chipAll,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 7, 20, 5),
-            child: DefaultTextStyle.merge(
-              style: TextStyle(fontSize: 12, height: 1.2, color: colors.muted),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (limit != null && limit > 0) ...[
-                    SizedBox.square(
-                      dimension: 12,
-                      child: CircularProgressIndicator(
-                        value: (used / limit).clamp(0.0, 1.0),
-                        strokeWidth: 2,
-                        color: colors.action,
-                        backgroundColor: colors.line,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                  ],
-                  const Text('上下文'),
-                  const SizedBox(width: 4),
-                  Text(label),
-                ],
-              ),
-            ),
-          ),
-        ),
+    return IconButton(
+      tooltip: '上下文',
+      onPressed: () => _open(context),
+      style: IconButton.styleFrom(
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+      icon: Semantics(
+        // 进度环默认会读出四舍五入的百分比，低用量时改为读出实际用量。
+        excludeSemantics: true,
+        value: '已用 ${formatTokenCount(used)} tokens',
+        child: limit != null && limit > 0
+            ? SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(
+                  value: (used / limit).clamp(0.0, 1.0),
+                  strokeWidth: 2.4,
+                  strokeCap: StrokeCap.round,
+                  color: colors.action,
+                  backgroundColor: colors.inactive.withValues(alpha: 0.55),
+                ),
+              )
+            : Icon(FLucideIcons.circleGauge, size: 18, color: colors.muted),
       ),
     );
   }
@@ -100,7 +88,9 @@ class _ContextUsageSheet extends StatelessWidget {
     final limit = contextTokens;
     final hasWindow = limit != null && limit > 0;
     final parts = contextUsageParts(usage);
-    final share = hasWindow ? '已用 ${formatContextShare(used, limit)}' : null;
+    final summary = hasWindow
+        ? '已用 ${formatTokenCount(used)} / ${formatTokenCount(limit)}'
+        : '已用 ${formatTokenCount(used)}';
     return SafeArea(
       top: false,
       child: Material(
@@ -136,35 +126,21 @@ class _ContextUsageSheet extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: Row(
-                children: [
-                  Text(
-                    share ?? '已用 ${formatTokenCount(used)}',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      height: 1.2,
-                      color: colors.ink,
-                    ),
-                  ),
-                  const Spacer(),
-                  if (hasWindow)
-                    Text(
-                      '${formatTokenCount(used)} / ${formatTokenCount(limit)}',
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.2,
-                        color: colors.muted,
-                      ),
-                    ),
-                ],
+              child: Text(
+                summary,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  height: 1.2,
+                  color: colors.ink,
+                ),
               ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
               child: Semantics(
                 label: '上下文占用',
-                value: share ?? formatTokenCount(used),
+                value: summary,
                 child: _StackedUsageBar(
                   key: const ValueKey('context-occupancy-track'),
                   parts: parts,

@@ -57,6 +57,15 @@ class MainActivity : FlutterActivity() {
         imageShares?.receive(intent)
     }
 
+    @Deprecated("Legacy Android document picker")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == ImageShares.SAVE_IMAGE) {
+            imageShares?.finishSave(if (resultCode == RESULT_OK) data?.data else null)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         imageShares?.close()
         imageShares = null

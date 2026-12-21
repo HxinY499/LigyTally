@@ -147,9 +147,10 @@ class _PhotoViewerState extends State<_PhotoViewer>
   }
 
   void _settleBack() {
-    _settleTween = Tween<double>(begin: _drag, end: 0).animate(
-      CurvedAnimation(parent: _settle, curve: Curves.easeOutCubic),
-    );
+    _settleTween = Tween<double>(
+      begin: _drag,
+      end: 0,
+    ).animate(CurvedAnimation(parent: _settle, curve: Curves.easeOutCubic));
     _settle.forward(from: 0);
   }
 
@@ -359,7 +360,16 @@ class _ZoomablePhotoState extends State<_ZoomablePhoto>
         maxScale: _kMaxScale,
         panEnabled: widget.panEnabled,
         child: Center(
-          child: Image(image: widget.image, fit: BoxFit.contain),
+          child: Image(
+            image: widget.image,
+            fit: BoxFit.contain,
+            errorBuilder: (_, _, _) => const Icon(
+              FLucideIcons.imageOff,
+              color: Colors.white70,
+              size: 36,
+              semanticLabel: '无法显示图片',
+            ),
+          ),
         ),
       ),
     );

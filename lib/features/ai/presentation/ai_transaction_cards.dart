@@ -12,6 +12,7 @@ import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../ledger/application/providers.dart';
 import '../../ledger/presentation/transaction_editor.dart';
+import 'ai_share_cards.dart';
 
 /// AI 回答末尾 `<bills>` 标记点名的账单卡片，点击进详情页。
 ///
@@ -40,14 +41,19 @@ class _AiTransactionCardsState extends ConsumerState<AiTransactionCards> {
   void didUpdateWidget(AiTransactionCards oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (_sameIds(oldWidget.ids, widget.ids)) return;
+    _items = null;
     unawaited(_load());
   }
 
   Future<void> _load() async {
-    final items = await ref
-        .read(databaseProvider)
-        .transactionsByIds(widget.ids);
-    if (!mounted) return;
+    final ids = widget.ids;
+    List<LedgerItem> items;
+    try {
+      items = await ref.read(databaseProvider).transactionsByIds(ids);
+    } on Object {
+      items = const [];
+    }
+    if (!mounted || !_sameIds(ids, widget.ids)) return;
     setState(() {
       // 保持模型给的顺序：最相关的在最前。
       final byId = {for (final item in items) item.transaction.id: item};
@@ -76,7 +82,39 @@ class _AiTransactionCardsState extends ConsumerState<AiTransactionCards> {
   @override
   Widget build(BuildContext context) {
     final items = _items;
-    if (items == null || items.isEmpty) return const SizedBox.shrink();
+    if (items == null) return const SizedBox.shrink();
+    if (items.isEmpty) return AiCardScope.unavailable(context, '账单已不可用');
+    AiCardScope.record(context, (
+      view: _BillList(items: items),
+      text: items
+          .map((item) {
+            final tx = item.transaction;
+            final extra = tx.locationAndNote;
+            final time = formatClock(
+              DateTime.fromMillisecondsSinceEpoch(tx.occurredAt),
+            );
+            final amount =
+                '${tx.kind == 0 ? '-' : '+'}${formatMoney(tx.amountCents)}';
+            return [
+              item.category.name,
+              amount,
+              time,
+              if (extra.isNotEmpty) extra,
+            ].join(' · ');
+          })
+          .join('\n'),
+    ));
+    return _BillList(items: items, onOpen: _openTransaction);
+  }
+}
+
+class _BillList extends StatelessWidget {
+  const _BillList({required this.items, this.onOpen});
+  final List<LedgerItem> items;
+  final ValueChanged<LedgerItem>? onOpen;
+
+  @override
+  Widget build(BuildContext context) {
     final colors = context.colors;
     return Material(
       color: colors.surface,
@@ -95,7 +133,7 @@ class _AiTransactionCardsState extends ConsumerState<AiTransactionCards> {
               ),
             _CardRow(
               item: items[index],
-              onTap: () => unawaited(_openTransaction(items[index])),
+              onTap: onOpen == null ? null : () => onOpen!(items[index]),
             ),
           ],
         ],
@@ -108,7 +146,7 @@ class _CardRow extends StatelessWidget {
   const _CardRow({required this.item, required this.onTap});
 
   final LedgerItem item;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

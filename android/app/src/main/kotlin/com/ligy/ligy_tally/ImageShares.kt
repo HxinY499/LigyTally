@@ -1,9 +1,12 @@
 package com.ligy.ligy_tally
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Intent
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -15,14 +18,99 @@ internal class ImageShares(private val activity: Activity, messenger: BinaryMess
     private val queue = ArrayDeque<List<Uri>>()
     private val worker = Executors.newSingleThreadExecutor()
     private var closed = false
+    private var pendingSave: Pair<ByteArray, MethodChannel.Result>? = null
+
+    companion object {
+        const val SAVE_IMAGE = 4729
+    }
 
     init {
         channel.setMethodCallHandler { call, result ->
-            if (call.method != "take") {
-                result.notImplemented()
-            } else {
-                val uris = queue.removeFirstOrNull()
-                if (uris == null) result.success(null) else prepare(uris, result)
+            when (call.method) {
+                "take" -> {
+                    val uris = queue.removeFirstOrNull()
+                    if (uris == null) result.success(null) else prepare(uris, result)
+                }
+                "save" -> {
+                    val bytes = call.argument<ByteArray>("bytes")
+                    val name = call.argument<String>("name")
+                    if (bytes == null || bytes.isEmpty() || name.isNullOrBlank()) {
+                        result.error("INVALID_IMAGE", "缺少图片", null)
+                    } else {
+                        save(name, bytes, result)
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    /** Android 10 起直接写入本应用创建的相册条目。旧版本让用户选择目标文件。 */
+    @Suppress("DEPRECATION")
+    private fun save(name: String, bytes: ByteArray, result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            if (pendingSave != null) {
+                result.error("BUSY", "正在保存图片", null)
+                return
+            }
+            pendingSave = bytes to result
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                type = "image/png"
+                putExtra(Intent.EXTRA_TITLE, name)
+            }
+            try {
+                activity.startActivityForResult(intent, SAVE_IMAGE)
+            } catch (e: Exception) {
+                pendingSave = null
+                result.error("SAVE_FAILED", e.message, null)
+            }
+            return
+        }
+
+        writeImage(result) {
+            val resolver = activity.contentResolver
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LigyTally")
+                put(MediaStore.Images.Media.IS_PENDING, 1)
+            }
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("无法创建图片")
+            try {
+                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("无法写入图片")
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                check(resolver.update(uri, values, null, null) > 0)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+        }
+    }
+
+    fun finishSave(uri: Uri?) {
+        val (bytes, result) = pendingSave ?: return
+        pendingSave = null
+        if (uri == null) {
+            result.success(false)
+            return
+        }
+        writeImage(result) {
+            activity.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                ?: error("无法写入图片")
+        }
+    }
+
+    private fun writeImage(result: MethodChannel.Result, write: () -> Unit) {
+        worker.execute {
+            val error = runCatching(write).exceptionOrNull()
+            activity.runOnUiThread {
+                if (!closed) {
+                    if (error == null) result.success(true)
+                    else result.error("SAVE_FAILED", error.message, null)
+                }
             }
         }
     }
@@ -87,6 +175,7 @@ internal class ImageShares(private val activity: Activity, messenger: BinaryMess
     }
 
     fun close() {
+        pendingSave = null
         closed = true
         channel.setMethodCallHandler(null)
         worker.shutdownNow()

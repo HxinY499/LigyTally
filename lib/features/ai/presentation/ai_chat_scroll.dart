@@ -30,12 +30,15 @@ class _ChatPosition extends ScrollPositionWithSingleContext {
   });
 
   double growth = 0;
+  bool revealing = false;
 
   @override
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
     final delta = growth;
+    final keepAnchor = revealing || pixels > 1;
     growth = 0;
-    if (delta != 0 && pixels > 1 && activity is! DrivenScrollActivity) {
+    revealing = false;
+    if (delta != 0 && keepAnchor && activity is! DrivenScrollActivity) {
       final target = (pixels + delta).clamp(minScrollExtent, maxScrollExtent);
       if (target != pixels) {
         correctBy(target - pixels);
@@ -48,6 +51,17 @@ class _ChatPosition extends ScrollPositionWithSingleContext {
 
 class AiReplyAnchor extends SingleChildRenderObjectWidget {
   const AiReplyAnchor({super.key, required super.child});
+
+  /// 最新一轮的高度变化已由布局测量。展开过程时即使在列表底部也固定标题，
+  /// 让动画和流式正文共用这一次滚动补偿。
+  static bool trackReveal(BuildContext context, ScrollPosition position) {
+    if (position is! _ChatPosition ||
+        context.findAncestorWidgetOfExactType<AiReplyAnchor>() == null) {
+      return false;
+    }
+    position.revealing = true;
+    return true;
+  }
 
   @override
   RenderObject createRenderObject(BuildContext context) =>

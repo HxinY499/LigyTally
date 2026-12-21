@@ -506,7 +506,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         horizontal: 16,
         vertical: context.density.space(13),
       ),
-      // 用户气泡下方紧跟分享按钮，整轮间距由对话列表统一控制。
+      // 整轮间距由对话列表统一控制。
       messageSpacing: 0,
       textStyle: TextStyle(fontSize: 16, height: 1.6, color: colors.ink),
       loaderColor: colors.primary,

@@ -7,6 +7,8 @@ import 'package:ligy_tally/core/appearance/appearance.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ai/application/ai_context_usage.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_composer_bar.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_context_usage_button.dart';
 
 class _IdleProvider implements LlmProvider {
   @override
@@ -96,7 +98,81 @@ void main() {
     ]);
   });
 
-  testWidgets('点击占用比例可以看到输入、输出和缓存命中', (tester) async {
+  testWidgets('窄屏收起和展开输入框时，上下文入口都不挤占消息区高度', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    AiConversation history({AiUsage? usage}) => AiConversation(
+      id: 'c',
+      messages: [
+        AiMessage(
+          id: 'a',
+          role: AiRole.assistant,
+          parts: const [TextPart('查完了')],
+          usage: usage,
+        ),
+      ],
+    );
+    final controller = UseChatController(
+      provider: _IdleProvider(),
+      initial: history(),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        Scaffold(
+          body: AiChatPane(
+            controller: controller,
+            model: 'kimi-k3.1-pro-highspeed',
+            reasoningLabel: '最高',
+            onPickModel: () {},
+            onPickReasoning: () {},
+            onPickAttachment: () async => const [],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final button = find.descendant(
+      of: find.byType(AiComposerBar),
+      matching: find.byType(AiContextUsageButton),
+    );
+    final send = find.byTooltip('发送');
+    final messages = find.byType(ListView);
+    for (final expanded in [false, true]) {
+      if (expanded) {
+        await tester.enterText(find.byType(TextField), '再帮我查一下');
+        tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+        await tester.pumpAndSettle();
+      }
+      expect(button, findsNothing);
+      final before = tester.getRect(messages);
+      final sendBefore = tester.getRect(send);
+      controller.load(history(usage: const AiUsage(totalTokens: 12000)));
+      await tester.pumpAndSettle();
+
+      expect(tester.getRect(messages), before);
+      expect(tester.getRect(send), sendBefore);
+      expect(button.hitTestable(), findsOneWidget);
+      expect(tester.getSize(button), const Size.square(40));
+      expect(tester.getCenter(button).dy, tester.getCenter(send).dy);
+      expect(tester.getRect(button).right, lessThanOrEqualTo(sendBefore.left));
+      expect(find.textContaining('%'), findsNothing);
+      expect(find.text('上下文'), findsNothing);
+      expect(find.byTooltip('上传图片').hitTestable(), findsOneWidget);
+      if (expanded) {
+        expect(find.byTooltip('切换模型').hitTestable(), findsOneWidget);
+        expect(find.byTooltip('思考强度').hitTestable(), findsOneWidget);
+        expect(find.text('再帮我查一下'), findsOneWidget);
+      }
+      expect(tester.takeException(), isNull);
+      controller.load(history());
+      await tester.pumpAndSettle();
+    }
+  });
+
+  testWidgets('点输入框内的小圆环查看输入、输出和缓存命中，不显示百分比', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -133,13 +209,13 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('0.10%'), findsOneWidget);
-    await tester.tap(find.text('0.10%'));
+    expect(find.textContaining('%'), findsNothing);
+    expect(find.text('上下文'), findsNothing);
+    await tester.tap(find.byTooltip('上下文'));
     await tester.pumpAndSettle();
 
-    expect(find.text('0.10%'), findsOneWidget);
-    expect(find.text('已用 0.10%'), findsOneWidget);
-    expect(find.text('1,020 / 1,000,000'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
+    expect(find.text('已用 1,020 / 1,000,000'), findsOneWidget);
     expect(find.text('占本轮用量'), findsNothing);
     expect(find.text('输入'), findsNothing);
     expect(find.text('20'), findsOneWidget);
@@ -208,7 +284,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('95%'));
+    final ring = find.descendant(
+      of: find.byType(AiContextUsageButton),
+      matching: find.byType(CircularProgressIndicator),
+    );
+    expect(tester.widget<CircularProgressIndicator>(ring).value, 0.95);
+    await tester.tap(find.byTooltip('上下文'));
     await tester.pumpAndSettle();
 
     final track = tester.getSize(
@@ -223,7 +304,8 @@ void main() {
     expect(input.height, track.height);
     expect((input.width + output.width) / track.width, closeTo(0.95, 0.02));
     expect(input.width, greaterThan(output.width));
-    expect(find.text('已用 95%'), findsOneWidget);
+    expect(find.text('已用 950,000 / 1,000,000'), findsOneWidget);
+    expect(find.textContaining('%'), findsNothing);
   });
 
   testWidgets('模型没写上下文长度时进度条按本轮构成铺满', (tester) async {
@@ -261,9 +343,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('0.10%'), findsNothing);
-    expect(find.text('1,020'), findsOneWidget);
-    await tester.tap(find.text('1,020'));
+    expect(find.textContaining('%'), findsNothing);
+    expect(find.text('1,020'), findsNothing);
+    expect(find.byIcon(FLucideIcons.circleGauge), findsOneWidget);
+    await tester.tap(find.byTooltip('上下文'));
     await tester.pumpAndSettle();
 
     expect(find.text('已用 1,020'), findsOneWidget);

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../../../core/theme/app_motion.dart';
+import 'ai_chat_scroll.dart';
 
 /// 从标题下面展开。
 ///
@@ -86,7 +87,8 @@ class _AiDownwardRevealState extends State<AiDownwardReveal>
     final position = Scrollable.maybeOf(context)?.position;
     if (position != null &&
         position.hasContentDimensions &&
-        delta.abs() > 0.05) {
+        delta.abs() > 0.05 &&
+        !AiReplyAnchor.trackReveal(context, position)) {
       final next = position.pixels + delta;
       if (next >= position.minScrollExtent) {
         position.correctPixels(next);

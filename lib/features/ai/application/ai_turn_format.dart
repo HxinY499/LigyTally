@@ -35,17 +35,18 @@ String toolCallDesc(Map<String, Object?> args) {
 }
 
 /// 一轮对话花了多久。10 秒以内保留一位小数。
-String formatTurnDuration(Duration duration) {
+String formatTurnDuration(Duration duration, {String? processLabel}) {
+  final prefix = processLabel == null ? '用时' : '$processLabel ·';
   final ms = duration.inMilliseconds < 0 ? 0 : duration.inMilliseconds;
   if (ms < 10000) {
-    return '用时 ${(ms / 1000).toStringAsFixed(1)} 秒';
+    return '$prefix ${(ms / 1000).toStringAsFixed(1)} 秒';
   }
   final seconds = ms ~/ 1000;
-  if (seconds < 60) return '用时 $seconds 秒';
+  if (seconds < 60) return '$prefix $seconds 秒';
   final minutes = seconds ~/ 60;
   final rest = seconds % 60;
-  if (rest == 0) return '用时 $minutes 分钟';
-  return '用时 $minutes 分 $rest 秒';
+  if (rest == 0) return '$prefix $minutes 分钟';
+  return '$prefix $minutes 分 $rest 秒';
 }
 
 int? turnTimingMs(AiMessage message) {
@@ -87,7 +88,7 @@ class TurnPiece {
 
 /// 一轮助手回复拆成「过程」和「最后一段文字」。
 ///
-/// 过程包括最后一段正文之前的文字、思考和工具调用。没有正文时全部算过程。
+/// 除最后一段正文外，其他文字、思考和工具调用都属于过程。
 class TurnContent {
   const TurnContent({required this.process, this.answer, this.answerMessage});
 
@@ -108,7 +109,7 @@ List<AiMessage> messagesInTurn(AiMessage head, List<AiMessage> messages) {
   return turn;
 }
 
-TurnContent splitAssistantTurn(List<AiMessage> turn) {
+TurnContent splitAssistantTurn(List<AiMessage> turn, {bool working = false}) {
   final pieces = <TurnPiece>[];
   for (final message in turn) {
     if (message.role != AiRole.assistant) continue;
@@ -117,56 +118,39 @@ TurnContent splitAssistantTurn(List<AiMessage> turn) {
       pieces.add(TurnPiece(message, part));
     }
   }
-  var lastText = -1;
-  for (var i = 0; i < pieces.length; i++) {
-    if (pieces[i].part is TextPart) lastText = i;
-  }
-  if (lastText < 0) {
+  final lastText = pieces.lastIndexWhere((piece) => piece.part is TextPart);
+  // 工具调用可能跟在一段过渡语之后。生成期间按原顺序展示，避免漏掉正在执行的工具。
+  if (lastText < 0 || (working && lastText != pieces.length - 1)) {
     return TurnContent(process: pieces);
   }
-  final answer = pieces[lastText];
+  final answer = pieces.removeAt(lastText);
   return TurnContent(
-    process: pieces.sublist(0, lastText),
+    process: pieces,
     answer: answer.part as TextPart,
     answerMessage: answer.message,
   );
 }
 
-/// 只有一段思考，或只有一次工具调用时，不必再收成一行。
-bool processStaysOpen(List<TurnPiece> process) {
-  var thoughts = 0;
-  var tools = 0;
-  var other = 0;
+/// 进行中显示当前步骤，结束后概括整轮。写入、修改等操作不能统称为查询。
+String workProcessLabel(List<TurnPiece> process, {bool active = false}) {
+  if (active && process.last.part is ReasoningPart) return '思考中';
+  var hasQuery = false;
+  var hasThought = false;
   for (final piece in process) {
     final part = piece.part;
-    if (part is ReasoningPart) {
-      thoughts++;
-    } else if (part is ToolCallPart) {
-      tools++;
-    } else {
-      other++;
+    if (part is ReasoningPart) hasThought = true;
+    if (part is! ToolCallPart) continue;
+    final category = toolCategory(part.toolName);
+    if (category != AiToolCategory.search &&
+        category != AiToolCategory.stats &&
+        part.toolName != 'list_categories') {
+      return active ? '处理中' : '处理过程';
     }
+    hasQuery = true;
   }
-  if (other > 0) return false;
-  if (thoughts == 1 && tools == 0) return true;
-  if (tools == 1 && thoughts == 0) return true;
-  return false;
-}
-
-/// 折叠行上的短标题。
-String workProcessLabel(List<TurnPiece> process) {
-  var thoughts = 0;
-  var tools = 0;
-  for (final piece in process) {
-    if (piece.part is ReasoningPart) thoughts++;
-    if (piece.part is ToolCallPart) tools++;
-  }
-  final bits = <String>[];
-  if (thoughts > 0) bits.add('思考');
-  if (tools == 1) bits.add('1 个工具');
-  if (tools > 1) bits.add('$tools 个工具');
-  if (bits.isEmpty) return '过程';
-  return bits.join(' · ');
+  if (hasQuery) return active ? '查询中' : '查询过程';
+  if (hasThought) return active ? '思考中' : '思考过程';
+  return active ? '处理中' : '处理过程';
 }
 
 bool _visiblePiece(AiPart part) {
@@ -224,6 +208,68 @@ Map<String, ToolResultPart> toolResultsIn(List<AiMessage> messages) {
     }
   }
   return results;
+}
+
+bool turnWasSaved(List<AiMessage> turn) {
+  for (final message in turn) {
+    if (message.role != AiRole.tool) continue;
+    for (final part in message.parts.whereType<ToolResultPart>()) {
+      if (part.isError) continue;
+      final result = part.result;
+      if (result is! Map || result['ok'] != true) continue;
+      if (result['savedCount'] case num count when count > 0) return true;
+      if (result['updatedCount'] case num count when count > 0) return true;
+      if (result['transactionId'] is String && result['changed'] != false) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+typedef AiReceipt = ({String id, String label, bool saved, bool warning});
+
+/// 聊天与分享共用同一份本地回执，不能按模型写的文字推断记账结果。
+List<AiReceipt> turnReceipts(
+  List<AiMessage> turn,
+  Map<String, ToolResultPart> results, {
+  required bool working,
+}) {
+  final receipts = <AiReceipt>[];
+  for (final call in turn.expand((m) => m.parts).whereType<ToolCallPart>()) {
+    if (toolCategory(call.toolName) != AiToolCategory.write) continue;
+    final result = results[call.toolCallId];
+    final data = result?.result;
+    final failed =
+        call.state == ToolCallState.error || (result?.isError ?? false);
+    if (result == null && working && !failed) continue;
+    final count = switch (data) {
+      {'ok': true, 'savedCount': final int n} when !failed && n >= 0 => n,
+      {'ok': true, 'transactionId': final String id}
+          when !failed && id.isNotEmpty =>
+        1,
+      _ => null,
+    };
+    final saved = count != null && count > 0;
+    final cancelled = data is Map && data['error'] == '用户取消了这次操作';
+    final label = saved
+        ? '已记入 $count 笔'
+        : cancelled
+        ? '已取消记账'
+        : count == 0
+        ? '未选中账单'
+        : failed
+        ? '记账出错，请核对账本'
+        : '未收到记账结果，请核对账本';
+
+    receipts.add((
+      id: call.toolCallId,
+      label: label,
+      saved: saved,
+      warning: !saved && !cancelled && count != 0,
+    ));
+  }
+  return receipts;
 }
 
 /// AI 消息内嵌图表的类型。
@@ -458,11 +504,12 @@ void _appendText(List<AiAnswerBlock> blocks, String raw) {
   blocks.add(AiAnswerTextBlock(text));
 }
 
-/// 拿掉账单、图表标记后还能直接发出去的正文。
+/// 选择列表的纯文字摘要。分享正文需要逐块补入卡片中可见的数据。
 String? plainAnswerText(String raw) {
   final stripped = raw.replaceAll(_inlineTag, '\n');
   final cut = _unclosedTagOffset(stripped);
   final visible = (cut >= 0 ? stripped.substring(0, cut) : stripped)
+      .replaceAllMapped(RegExp(r'\*\*([^*\n]+)\*\*'), (match) => match[1]!)
       .replaceAll(RegExp(r'\n{3,}'), '\n\n')
       .trim();
   if (visible.isEmpty) return null;

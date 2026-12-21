@@ -16,15 +16,18 @@ import 'package:ligy_tally/core/database/app_database.dart';
 import 'package:ligy_tally/core/media/image_storage.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ai/application/ai_entry.dart';
+import 'package:ligy_tally/features/ai/application/ai_message_share.dart';
 import 'package:ligy_tally/features/ai/application/ai_settings.dart';
 import 'package:ligy_tally/features/ai/application/ai_turn_format.dart';
 import 'package:ligy_tally/features/ai/application/ai_approval.dart';
 import 'package:ligy_tally/features/ai/data/ai_chat_store.dart';
 import 'package:ligy_tally/features/ai/data/deepseek_key_store.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_category_confirm_content.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_chat_images.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_arrival.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_turn_label.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_share_preview.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_screen.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_settings_screen.dart';
 import 'package:ligy_tally/features/ai/presentation/zhima.dart';
@@ -115,6 +118,66 @@ Widget _chatHost(UseChatController controller) {
         body: AiChatPane(controller: controller),
       ),
     ),
+  );
+}
+
+Future<List<FilePart>> _chatPhotos(
+  WidgetTester tester,
+  List<ZhimaAvatar> avatars,
+) async {
+  await tester.pumpWidget(_host(const Scaffold()));
+  final context = tester.element(find.byType(Scaffold));
+  final files = <FilePart>[];
+  // 真实 PNG 解码要在测试的模拟时钟外完成，否则加载动画会一直运行。
+  await tester.runAsync(() async {
+    for (final avatar in avatars) {
+      final bytes = Uint8List.sublistView(await rootBundle.load(avatar.asset));
+      if (!context.mounted) return;
+      await precacheImage(MemoryImage(bytes), context);
+      files.add(
+        FilePart(mediaType: 'image/png', bytes: bytes, name: avatar.name),
+      );
+    }
+  });
+  return files;
+}
+
+class _ShareDatabase extends AppDatabase {
+  _ShareDatabase() : super.forTesting(NativeDatabase.memory());
+  int reads = 0;
+  Completer<void>? blocked;
+
+  @override
+  Future<List<LedgerItem>> transactionsByIds(Iterable<String> ids) async {
+    reads++;
+    await blocked?.future;
+    return super.transactionsByIds(ids);
+  }
+}
+
+Future<void> _waitForExport(WidgetTester tester, bool Function() done) async {
+  // PNG 编码、临时文件写入由引擎与系统异步完成。
+  for (var i = 0; i < 100; i++) {
+    if (done() && find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      break;
+    }
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+  }
+  expect(done(), isTrue);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _cacheAvatars(WidgetTester tester) async {
+  await tester.pumpWidget(_host(const Scaffold()));
+  final context = tester.element(find.byType(Scaffold));
+  await tester.runAsync(
+    () => Future.wait([
+      for (final avatar in ZhimaAvatar.values)
+        precacheImage(AssetImage(avatar.asset), context),
+    ]),
   );
 }
 
@@ -1255,7 +1318,121 @@ void main() {
     expect(find.text('删除 1'), findsOneWidget);
   });
 
-  testWidgets('工具显示说明，思考默认收起，回复顶部有用时', (tester) async {
+  testWidgets('生成中显示思考，完成后即使只有一段也自动折叠，点一次可回看', (tester) async {
+    final provider = _ControlledProvider();
+    final controller = UseChatController(provider: provider);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    unawaited(controller.sendText('帮我看看'));
+    await tester.pump();
+    provider.events
+      ..add(const MessageStarted(messageId: 'reply', role: AiRole.assistant))
+      ..add(const ReasoningDelta(messageId: 'reply', delta: '先核对日期'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('思考中'), findsOneWidget);
+    expect(find.text('先核对日期'), findsOneWidget);
+
+    provider.events
+      ..add(const TextDelta(messageId: 'reply', delta: '今天是周一。'))
+      ..add(
+        const MessageFinished(messageId: 'reply', reason: FinishReason.stop),
+      );
+    await provider.events.close();
+    await tester.pumpAndSettle();
+    expect(find.text('先核对日期'), findsNothing);
+    expect(find.text('今天是周一。'), findsOneWidget);
+    await tester.tap(find.text('思考过程'));
+    await tester.pumpAndSettle();
+    expect(find.text('先核对日期'), findsOneWidget);
+    await tester.tap(find.text('思考过程'));
+    await tester.pumpAndSettle();
+    expect(find.text('先核对日期'), findsNothing);
+    expect(find.text('今天是周一。'), findsOneWidget);
+  });
+
+  testWidgets('长对话中展开最新回复的过程时，入口保持在原位置', (tester) async {
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'scroll',
+        messages: [
+          AiMessage.text(id: 'u', role: AiRole.user, text: '查询支出'),
+          AiMessage.text(
+            id: 'a',
+            role: AiRole.assistant,
+            text: '支出明细\n\n' * 50,
+          ),
+          AiMessage.text(id: 'u2', role: AiRole.user, text: '看看趋势'),
+          AiMessage(
+            id: 'a2',
+            role: AiRole.assistant,
+            parts: [
+              ReasoningPart('对比各月支出\n' * 12),
+              const TextPart('这个月支出略有增加。'),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    await tester.pumpAndSettle();
+    final label = find.text('思考过程');
+    final before = tester.getCenter(label).dy;
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(label).dy, closeTo(before, 1));
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(label).dy, closeTo(before, 1));
+  });
+
+  testWidgets('历史记录中单次查询也折叠，普通回复仅显示用时', (tester) async {
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'history',
+        messages: [
+          AiMessage.text(id: 'u', role: AiRole.user, text: '餐饮支出'),
+          const AiMessage(
+            id: 'a',
+            role: AiRole.assistant,
+            parts: [
+              ToolCallPart(
+                toolCallId: 'c1',
+                toolName: 'search_transactions',
+                args: {'desc': '查看餐饮账单'},
+                state: ToolCallState.outputAvailable,
+              ),
+              TextPart('餐饮支出为 20 元。'),
+            ],
+          ),
+          AiMessage.text(id: 'u2', role: AiRole.user, text: '谢谢'),
+          const AiMessage(
+            id: 'a2',
+            role: AiRole.assistant,
+            parts: [
+              DataPart(dataType: kTurnTimingDataType, data: {'ms': 2300}),
+              TextPart('不用谢。'),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    await tester.pumpAndSettle();
+    expect(find.text('用时 2.3 秒'), findsOneWidget);
+    expect(find.byTooltip('分享'), findsNWidgets(2));
+    expect(find.text('查看餐饮账单'), findsNothing);
+    await tester.tap(find.text('查询过程'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看餐饮账单'), findsOneWidget);
+    expect(find.text('餐饮支出为 20 元。'), findsOneWidget);
+  });
+
+  testWidgets('查询过程与用时在芝麻同一行，展开能看到思考和工具说明', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1301,22 +1478,21 @@ void main() {
     await tester.pumpWidget(_chatHost(controller));
     await tester.pumpAndSettle();
 
-    expect(find.text('用时 1.2 秒'), findsOneWidget);
+    final process = find.text('查询过程 · 1.2 秒');
+    expect(process, findsOneWidget);
+    expect(
+      tester.getCenter(process).dy,
+      closeTo(tester.getCenter(find.text('芝麻')).dy, 1),
+    );
     expect(find.textContaining('本月支出不多'), findsOneWidget);
-    expect(find.text('思考 · 1 个工具'), findsOneWidget);
     expect(find.textContaining('先对一下'), findsNothing);
     expect(find.text('查询这个月的收支'), findsNothing);
 
-    await tester.tap(find.text('思考 · 1 个工具'));
-    await tester.pumpAndSettle();
-    expect(find.text('思考'), findsOneWidget);
-    expect(find.textContaining('先对一下'), findsNothing);
-    expect(find.text('查询这个月的收支'), findsOneWidget);
-    expect(find.text('get_cashflow_summary'), findsNothing);
-
-    await tester.tap(find.text('思考'));
+    await tester.tap(process);
     await tester.pumpAndSettle();
     expect(find.textContaining('先对一下'), findsOneWidget);
+    expect(find.text('查询这个月的收支'), findsOneWidget);
+    expect(find.text('get_cashflow_summary'), findsNothing);
 
     await tester.tap(find.text('查询这个月的收支'));
     await tester.pumpAndSettle();
@@ -1325,6 +1501,7 @@ void main() {
   });
 
   testWidgets('正文中包含 <chart> 标记时实时查库渲染内嵌图表卡', (tester) async {
+    await _cacheAvatars(tester);
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -1399,6 +1576,19 @@ void main() {
     expect(find.text('40%'), findsOneWidget);
     expect(find.textContaining('<chart>'), findsNothing);
 
+    await tester.tap(find.byTooltip('分享'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('预览长图'));
+    await tester.pumpAndSettle();
+    expect(find.text('支出分类构成'), findsOneWidget);
+    expect(find.text('60%'), findsOneWidget);
+    expect(find.text('40%'), findsOneWidget);
+    final poster = tester.widget<AiSharePoster>(find.byType(AiSharePoster));
+    final summary = poster.cards.values.single.text;
+    expect(summary, contains('餐饮 ¥60.00'));
+    expect(summary, contains('交通 ¥40.00'));
+    expect(summary, isNot(contains('<chart>')));
+
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
@@ -1470,6 +1660,114 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
+  testWidgets('上传后和发送后都能从点中的图片看大图，移除附件不触发预览', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _cacheAvatars(tester);
+    final files = await _chatPhotos(tester, ZhimaAvatar.values);
+    final controller = UseChatController(provider: _ScriptProvider());
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _host(
+        Scaffold(
+          body: AiChatPane(
+            controller: controller,
+            onPickAttachment: () async => files,
+          ),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '看看这些账单');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('上传图片'));
+    await tester.pumpAndSettle();
+    final photos = find.byType(AiPhotoPreview);
+    expect(photos, findsNWidgets(3));
+    await tester.tap(find.byIcon(Icons.close).last);
+    await tester.pumpAndSettle();
+    expect(photos, findsNWidgets(2));
+    expect(find.byType(InteractiveViewer), findsNothing);
+
+    await tester.tap(photos.last);
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    final viewer = find.byType(InteractiveViewer);
+    final image = find.descendant(of: viewer, matching: find.byType(Image));
+    expect(tester.widget<Image>(image).image, MemoryImage(files[1].bytes!));
+    await tester.drag(viewer, const Offset(320, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 2'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(controller.messages, isEmpty);
+    expect(find.text('看看这些账单'), findsOneWidget);
+    expect(photos, findsNWidgets(2));
+    await tester.tap(find.byTooltip('发送'));
+    await tester.pumpAndSettle();
+    expect(controller.messages.first.parts.whereType<FilePart>(), hasLength(2));
+    expect(photos, findsNWidgets(2));
+    await tester.tap(photos.last);
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 2'), findsOneWidget);
+    expect(tester.widget<Image>(image).image, MemoryImage(files[1].bytes!));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.longPress(photos.first);
+    await tester.pumpAndSettle();
+    expect(viewer, findsNothing);
+    expect(find.text('复制'), findsOneWidget);
+    expect(find.text('分享'), findsOneWidget);
+    await tester.tap(find.text('分享'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 条消息'), findsOneWidget);
+    await tester.tap(find.text('预览长图'));
+    await tester.pumpAndSettle();
+    expect(find.text('看看这些账单'), findsOneWidget);
+    final poster = find.byType(AiSharePoster);
+    final images = tester.widgetList<Image>(
+      find.descendant(of: poster, matching: find.byType(Image)),
+    );
+    expect(images.where((image) => image.image is MemoryImage), hasLength(2));
+    expect(find.byTooltip('分享'), findsNothing);
+  });
+
+  testWidgets('纯图片历史消息可以看单张大图，长按只提供图片分享', (tester) async {
+    final files = await _chatPhotos(tester, [ZhimaAvatar.saved]);
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'history',
+        messages: [AiMessage(id: 'photo', role: AiRole.user, parts: files)],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    await tester.pumpAndSettle();
+    final photo = find.byType(AiPhotoPreview);
+    await tester.tap(photo);
+    await tester.pumpAndSettle();
+    final viewer = find.byType(InteractiveViewer);
+    expect(viewer, findsOneWidget);
+    await tester.tap(viewer);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tap(viewer);
+    await tester.pumpAndSettle();
+    final transform = tester
+        .widget<InteractiveViewer>(viewer)
+        .transformationController!;
+    expect(transform.value.getMaxScaleOnAxis(), greaterThan(1));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.longPress(photo);
+    await tester.pumpAndSettle();
+    expect(find.text('复制'), findsNothing);
+    expect(find.text('分享文本'), findsNothing);
+    expect(find.text('分享'), findsOneWidget);
+  });
+
   testWidgets('分享截图的用户消息隐藏来源标记，坏图显示说明并保留文字', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -1509,7 +1807,52 @@ void main() {
     expect(AiEntry.isReceipt(controller.messages.first), isTrue);
   });
 
-  testWidgets('分享一条消息可以选择图片或文本', (tester) async {
+  testWidgets('用户气泡长按可复制和分享，复制不带隐藏的来源', (tester) async {
+    String? copied;
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = (call.arguments as Map)['text'] as String?;
+      }
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+    );
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: const AiConversation(
+        id: 'copy',
+        messages: [
+          AiMessage(
+            id: 'question',
+            role: AiRole.user,
+            parts: [
+              TextPart('午饭花了多少'),
+              DataPart(dataType: 'ledger-lookup', data: {'id': 'local-id'}),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('分享'), findsNothing);
+    await tester.longPress(find.text('午饭花了多少'));
+    await tester.pumpAndSettle();
+    expect(find.text('分享'), findsOneWidget);
+    expect(find.text('分享文本'), findsNothing);
+    await tester.tap(find.text('复制'));
+    await tester.pumpAndSettle();
+    expect(copied, '午饭花了多少');
+    expect(find.text('已复制'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('从回复分享默认选中整轮，能跨轮调整并保留草稿和选择', (tester) async {
+    await _cacheAvatars(tester);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -1520,6 +1863,8 @@ void main() {
       initial: AiConversation(
         id: 'c-share',
         messages: [
+          AiMessage.text(id: 'prior', role: AiRole.user, text: '上个月呢'),
+          AiMessage.text(id: 'reply', role: AiRole.assistant, text: '交通最多。'),
           AiMessage.text(id: 'u1', role: AiRole.user, text: '这个月呢'),
           AiMessage.text(
             id: 'a1',
@@ -1550,13 +1895,228 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byTooltip('分享'), findsNWidgets(2));
-    await tester.tap(find.byTooltip('分享').last);
+    await tester.enterText(find.byType(TextField), '没写完的草稿');
     await tester.pumpAndSettle();
+    expect(find.byTooltip('分享'), findsNWidgets(2));
+    await tester.tap(find.byTooltip('分享').first);
+    await tester.pumpAndSettle();
+    expect(find.text('选择消息'), findsOneWidget);
+    expect(find.text('已选 2 条消息'), findsOneWidget);
+    await tester.tap(find.text('上个月呢'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 3 条消息'), findsOneWidget);
+    await tester.tap(find.text('这个月呢'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('预览长图'));
+    await tester.pumpAndSettle();
+    expect(find.text('分享预览'), findsOneWidget);
+    expect(find.text('上个月呢'), findsOneWidget);
+    expect(find.text('交通最多。'), findsNothing);
+    expect(find.text('这个月呢'), findsNothing);
+    expect(find.text('餐饮最多。'), findsOneWidget);
+    expect(find.text('账单已不可用'), findsOneWidget);
+    expect(find.text('保存图片'), findsOneWidget);
+    expect(find.text('分享图片'), findsOneWidget);
+    expect(find.text('复制文本'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 条消息'), findsOneWidget);
+    await tester.tap(find.text('全选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 4 条消息'), findsOneWidget);
+    await tester.tap(find.text('取消全选'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0 条消息'), findsOneWidget);
+    await tester.tap(find.text('预览长图'));
+    await tester.pumpAndSettle();
+    expect(find.text('分享预览'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('没写完的草稿'), findsOneWidget);
+  });
 
-    expect(find.text('转为图片'), findsOneWidget);
-    expect(find.text('分享文本'), findsOneWidget);
-    expect(find.text('分享链接'), findsNothing);
+  testWidgets('分享保留聊天显示的金额和回执，保存与系统分享使用同一张长图', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await _cacheAvatars(tester);
+    final db = _ShareDatabase();
+    final root = Directory.systemTemp.createTempSync('ai-export-');
+    addTearDown(() async {
+      await db.close();
+      root.deleteSync(recursive: true);
+    });
+    await db.exportCategories();
+    final service = LedgerService(db, ImageStorage.atRoot(root.path));
+    Future<String> save(int cents, String note) => service.save(
+      id: 'private-id',
+      kind: 0,
+      amountCents: cents,
+      categoryId: 'expense_food_meals',
+      accountingDate: DateTime(2026, 10, 12),
+      occurredAt: DateTime(2026, 10, 12, 12),
+      note: note,
+      pendingImages: const [],
+      existingImages: const [],
+      removedImageIds: const {},
+    );
+    await save(2800, '午饭');
+    final chat = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'saved',
+        messages: [
+          AiMessage.text(id: 'u', role: AiRole.user, text: '帮我记一下'),
+          const AiMessage(
+            id: 'a',
+            role: AiRole.assistant,
+            parts: [
+              ReasoningPart('不应分享思考'),
+              ToolCallPart(
+                toolCallId: 's',
+                toolName: 'save_transaction',
+                state: ToolCallState.outputAvailable,
+              ),
+            ],
+          ),
+          const AiMessage(
+            id: 't',
+            role: AiRole.tool,
+            parts: [
+              ToolResultPart(
+                toolCallId: 's',
+                result: {'ok': true, 'transactionId': 'private-id'},
+              ),
+            ],
+          ),
+          AiMessage.text(
+            id: 'reply',
+            role: AiRole.assistant,
+            text: '${"明细如下。\n\n" * 24}<bills>["private-id"]</bills>',
+          ),
+        ],
+      ),
+    );
+    addTearDown(chat.dispose);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const saveChannel = MethodChannel('com.ligy.ligy_tally/image_shares');
+    const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+    const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+    Uint8List? saved;
+    Uint8List? shared;
+    String? copied;
+    messenger.setMockMethodCallHandler(pathChannel, (call) async => root.path);
+    messenger.setMockMethodCallHandler(saveChannel, (call) async {
+      expect(call.method, 'save');
+      saved = call.arguments['bytes'] as Uint8List;
+      return true;
+    });
+    messenger.setMockMethodCallHandler(shareChannel, (call) async {
+      expect(call.arguments['mimeTypes'], ['image/png']);
+      shared = File(call.arguments['paths'].single as String).readAsBytesSync();
+      return 'test';
+    });
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') {
+        copied = call.arguments['text'] as String;
+      }
+      return null;
+    });
+    addTearDown(() {
+      for (final channel in [
+        saveChannel,
+        shareChannel,
+        pathChannel,
+        SystemChannels.platform,
+      ]) {
+        messenger.setMockMethodCallHandler(channel, null);
+      }
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: _chatHost(chat),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('28.00'), findsOneWidget);
+    await save(8900, '修改后的备注');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('28.00'), findsOneWidget);
+    final reads = db.reads;
+    await tester.tap(find.byTooltip('分享'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('预览长图'));
+    await tester.pumpAndSettle();
+    expect(db.reads, reads);
+    expect(find.text('已记入 1 笔'), findsOneWidget);
+    expect(find.textContaining('28.00'), findsOneWidget);
+    expect(find.textContaining('89.00'), findsNothing);
+    expect(find.textContaining('不应分享思考'), findsNothing);
+    await tester.tap(find.text('复制文本'));
+    await tester.pumpAndSettle();
+    expect(copied, contains('我\n帮我记一下\n\n芝麻\n已记入 1 笔'));
+    expect(copied, contains('28.00'));
+    expect(copied, contains('午饭'));
+    expect(copied, isNot(contains('private-id')));
+    expect(copied, isNot(contains('不应分享思考')));
+    expect(copied, isNot(contains('修改后的备注')));
+    final size = tester.getSize(find.byType(AiSharePoster));
+    expect(size.height, greaterThan(844));
+    await tester.tap(find.text('保存图片'));
+    await _waitForExport(tester, () => saved != null);
+    expect(saved!.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(
+      ByteData.sublistView(saved!).getUint32(20),
+      (size.height * 3).ceil(),
+    );
+    await tester.dragFrom(const Offset(185, 508), const Offset(0, -260));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分享图片'));
+    await _waitForExport(tester, () => shared != null);
+    expect(shared, orderedEquals(saved!));
+    expect(db.reads, reads);
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('未缓存的账单等查询完成再开放预览操作', (tester) async {
+    await _cacheAvatars(tester);
+    final db = _ShareDatabase();
+    addTearDown(db.close);
+    db.blocked = Completer<void>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: _host(
+          AiSharePreview(
+            messages: const [
+              AiShareMessage(
+                id: 'a',
+                turnId: 'u',
+                answer: '<bills>["missing"]</bills>',
+              ),
+            ],
+            cards: {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    InkWell action() => tester.widget<InkWell>(
+      find.ancestor(of: find.text('分享图片'), matching: find.byType(InkWell)),
+    );
+    expect(action().onTap, isNull);
+    db.blocked!.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.text('账单已不可用'), findsOneWidget);
+    expect(action().onTap, isNotNull);
+    expect(db.reads, 1);
   });
 
   testWidgets('分类写操作确认弹窗清晰展示分类图标、归属、字段变动与附注', (tester) async {

@@ -80,13 +80,3 @@ List<ContextUsagePart> contextUsageParts(AiUsage usage) {
   }
   return parts;
 }
-
-/// 占用占窗口的百分比。不足 1% 时保留两位，避免显示成 0%。
-String formatContextShare(int used, int limit) {
-  if (limit <= 0) return '0%';
-  final ratio = used / limit * 100;
-  if (ratio >= 10) return '${ratio.round()}%';
-  if (ratio >= 1) return '${ratio.toStringAsFixed(1)}%';
-  if (ratio > 0) return '${ratio.toStringAsFixed(2)}%';
-  return '0%';
-}

@@ -1,22 +1,30 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:forui/forui.dart';
 
 import '../../../core/branding/app_brand.dart';
+import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_turn_format.dart';
 import 'zhima.dart';
 
-/// 助手回复顶部的用时。进行中的那一轮自己走表，结束以后用记下来的毫秒数。
+/// 助手回复顶部的过程入口和用时。计时更新仅重建这一行。
 class AiTurnLabel extends StatefulWidget {
   const AiTurnLabel({
     super.key,
     required this.avatar,
+    required this.processLabel,
+    required this.expanded,
+    required this.onToggle,
     this.fixedMs,
     this.startedAt,
   });
 
   final ZhimaAvatar avatar;
+  final String? processLabel;
+  final bool expanded;
+  final VoidCallback onToggle;
   final int? fixedMs;
   final DateTime? startedAt;
 
@@ -69,7 +77,11 @@ class _AiTurnLabelState extends State<AiTurnLabel> {
             ? null
             : DateTime.now().difference(started).inMilliseconds);
     final colors = context.colors;
-    return Padding(
+    final process = widget.processLabel;
+    final label = ms == null
+        ? process
+        : formatTurnDuration(Duration(milliseconds: ms), processLabel: process);
+    final header = Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         children: [
@@ -90,11 +102,13 @@ class _AiTurnLabelState extends State<AiTurnLabel> {
               color: colors.ink,
             ),
           ),
-          if (ms != null) ...[
+          if (label != null) ...[
             const SizedBox(width: 10),
             Flexible(
               child: Text(
-                formatTurnDuration(Duration(milliseconds: ms)),
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
                   height: 1.3,
@@ -103,8 +117,30 @@ class _AiTurnLabelState extends State<AiTurnLabel> {
                 ),
               ),
             ),
+            if (process != null) ...[
+              const SizedBox(width: 4),
+              AnimatedRotation(
+                turns: widget.expanded ? .5 : 0,
+                duration: context.motion(const Duration(milliseconds: 180)),
+                child: Icon(
+                  FLucideIcons.chevronDown,
+                  size: 14,
+                  color: colors.muted,
+                ),
+              ),
+            ],
           ],
         ],
+      ),
+    );
+    if (process == null) return header;
+    return Semantics(
+      button: true,
+      expanded: widget.expanded,
+      child: InkWell(
+        onTap: widget.onToggle,
+        borderRadius: context.radii.chipAll,
+        child: header,
       ),
     );
   }

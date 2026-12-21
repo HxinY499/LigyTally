@@ -3,6 +3,7 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_theme.dart';
+import 'ai_chat_images.dart';
 
 /// 用户消息。没有图片时仍走原来的气泡。
 ///
@@ -88,11 +89,15 @@ class _UserPhotos extends StatelessWidget {
 
   final List<FilePart> files;
 
+  Widget _photo(int index) => AiPhotoPreview(
+    files: files,
+    index: index,
+    child: _UserPhoto(file: files[index], tile: files.length > 1),
+  );
+
   @override
   Widget build(BuildContext context) {
-    if (files.length == 1) {
-      return _UserPhoto(file: files.single);
-    }
+    if (files.length == 1) return _photo(0);
     return LayoutBuilder(
       builder: (context, constraints) {
         const gap = 4.0;
@@ -102,12 +107,8 @@ class _UserPhotos extends StatelessWidget {
           spacing: gap,
           runSpacing: gap,
           children: [
-            for (final file in files)
-              SizedBox(
-                width: cell,
-                height: cell,
-                child: _UserPhoto(file: file, tile: true),
-              ),
+            for (var i = 0; i < files.length; i++)
+              SizedBox(width: cell, height: cell, child: _photo(i)),
           ],
         );
       },
@@ -116,7 +117,7 @@ class _UserPhotos extends StatelessWidget {
 }
 
 class _UserPhoto extends StatelessWidget {
-  const _UserPhoto({required this.file, this.tile = false});
+  const _UserPhoto({required this.file, required this.tile});
 
   final FilePart file;
   final bool tile;
@@ -126,7 +127,7 @@ class _UserPhoto extends StatelessWidget {
     final colors = context.colors;
     final radius = AiThemeExtension.of(context).bubbleRadius;
     final bytes = file.bytes;
-    final child = bytes == null
+    final child = bytes == null || bytes.isEmpty
         ? _broken(colors, tile)
         : Image.memory(
             bytes,
@@ -140,25 +141,21 @@ class _UserPhoto extends StatelessWidget {
             },
             errorBuilder: (context, error, stack) => _broken(colors, tile),
           );
-    return Semantics(
-      image: true,
-      label: file.name ?? '图片',
-      child: Container(
-        foregroundDecoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border.all(color: colors.lineSoft),
-        ),
-        child: ClipRRect(
-          borderRadius: radius,
-          child: ColoredBox(
-            color: colors.fill,
-            child: tile
-                ? SizedBox.expand(child: child)
-                : ConstrainedBox(
-                    constraints: const BoxConstraints(maxHeight: 300),
-                    child: child,
-                  ),
-          ),
+    return Container(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: colors.lineSoft),
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: ColoredBox(
+          color: colors.fill,
+          child: tile
+              ? SizedBox.expand(child: child)
+              : ConstrainedBox(
+                  constraints: const BoxConstraints(maxHeight: 300),
+                  child: child,
+                ),
         ),
       ),
     );

@@ -145,29 +145,30 @@ void main() {
       TextPart,
       ToolCallPart,
     ]);
-    expect(workProcessLabel(content.process), '思考 · 1 个工具');
-    expect(processStaysOpen(content.process), isFalse);
+    expect(workProcessLabel(content.process), '查询过程');
+    final live = splitAssistantTurn([first], working: true);
+    expect(live.answer, isNull);
+    expect(live.process.last.part, isA<ToolCallPart>());
+    expect(workProcessLabel(live.process, active: true), '查询中');
+
+    final stopped = splitAssistantTurn([first]);
+    expect(stopped.answer?.text, '我先看一下范围。');
+    expect(stopped.process.last.part, isA<ToolCallPart>());
+    expect(workProcessLabel([content.process.first]), '思考过程');
+    expect(workProcessLabel([content.process.last]), '查询过程');
     expect(
-      processStaysOpen([
+      workProcessLabel([
+        ...content.process,
         TurnPiece(
-          AiMessage.text(id: 'a', role: AiRole.assistant, text: ''),
-          const ReasoningPart('只有一段'),
-        ),
-      ]),
-      isTrue,
-    );
-    expect(
-      processStaysOpen([
-        TurnPiece(
-          AiMessage.text(id: 'a', role: AiRole.assistant, text: ''),
+          first,
           const ToolCallPart(
-            toolCallId: 'c',
-            toolName: 'search_transactions',
+            toolCallId: 'c2',
+            toolName: 'save_transaction',
             state: ToolCallState.outputAvailable,
           ),
         ),
       ]),
-      isTrue,
+      '处理过程',
     );
     expect(
       splitAssistantTurn([
@@ -316,7 +317,6 @@ void main() {
     expect(finished.usage?.cachedInputTokens, 600);
     expect(cacheMissTokens(finished.usage!), 400);
     expect(occupiedTokens(finished.usage!), 1020);
-    expect(formatContextShare(1020, 1000000), '0.10%');
   });
 
   test('只有 prompt_cache_hit_tokens 时也记成缓存命中', () {
