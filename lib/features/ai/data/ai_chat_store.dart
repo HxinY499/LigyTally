@@ -40,8 +40,7 @@ class PrefsChatThreadStore implements ChatThreadStore {
       if (decoded is! Map) return null;
       return AiConversation.fromJson(decoded.cast<String, Object?>());
     } on Object {
-      // 解析失败时调用方会用空会话覆盖这个 key。先把原始数据挪到一旁，
-      // 损坏的会话至少有现场可查，不会悄无声息地丢光。
+      // 保留损坏会话的原始数据，便于排查。
       final backupKey = '${_threadKey(id)}.corrupted';
       if (!prefs.containsKey(backupKey)) {
         await prefs.setString(backupKey, raw);
@@ -52,12 +51,14 @@ class PrefsChatThreadStore implements ChatThreadStore {
 
   @override
   Future<void> save(String id, AiConversation conversation) async {
+    // 切换模型、思考档位和卸载 controller 都可能触发自动保存。
+    if (conversation.messages.isEmpty) return;
     final prefs = await _prefs;
     await prefs.setString(_threadKey(id), jsonEncode(conversation.toJson()));
     final threads = await _readIndex(prefs);
     final entry = ChatThread(
       id: id,
-      title: autoTitle(conversation, fallback: '新会话'),
+      title: autoTitle(conversation, fallback: '图片'),
       updatedAt: DateTime.now(),
     );
     final index = threads.indexWhere((thread) => thread.id == id);
@@ -68,13 +69,6 @@ class PrefsChatThreadStore implements ChatThreadStore {
     }
     threads.sort(_newestFirst);
     await _writeIndex(prefs, threads);
-  }
-
-  /// 新会话第一次出现时登记到索引；已存在则不动它的更新时间。
-  Future<void> ensureThread(String id, AiConversation conversation) async {
-    final prefs = await _prefs;
-    if (prefs.containsKey(_threadKey(id))) return;
-    await save(id, conversation);
   }
 
   @override
@@ -138,8 +132,22 @@ class PrefsChatThreadStore implements ChatThreadStore {
     }
   }
 
+  // 旧版提前保存的空记录都叫「新会话」。只解析候选记录，
+  // 既不扫描所有历史的正文，也不误伤恰好同名的真实提问。
+  bool _isLegacyDraft(SharedPreferences prefs, String id) {
+    final raw = prefs.getString(_threadKey(id));
+    if (raw == null) return false;
+    try {
+      if (jsonDecode(raw) case {'messages': []}) return true;
+    } on FormatException {
+      // 损坏的数据仍交给 load 备份。
+    }
+    return false;
+  }
+
   Future<List<ChatThread>> _readIndex(SharedPreferences prefs) async {
     final threads = <ChatThread>[];
+    final emptyIds = <String>{};
     final raw = prefs.getString(_indexKey);
     if (raw != null && raw.isNotEmpty) {
       try {
@@ -154,6 +162,10 @@ class PrefsChatThreadStore implements ChatThreadStore {
             final updatedAt = DateTime.tryParse(
               (map['updatedAt'] as String?) ?? '',
             );
+            if (title == '新会话' && _isLegacyDraft(prefs, id)) {
+              emptyIds.add(id);
+              continue;
+            }
             threads.add(
               ChatThread(
                 id: id,
@@ -168,6 +180,7 @@ class PrefsChatThreadStore implements ChatThreadStore {
       }
     }
 
+    final indexHadDrafts = emptyIds.isNotEmpty;
     if (threads.isEmpty) {
       for (final key in prefs.getKeys()) {
         if (!key.startsWith(_prefix)) continue;
@@ -181,10 +194,14 @@ class PrefsChatThreadStore implements ChatThreadStore {
           final conversation = AiConversation.fromJson(
             decoded.cast<String, Object?>(),
           );
+          if (conversation.messages.isEmpty) {
+            emptyIds.add(id);
+            continue;
+          }
           threads.add(
             ChatThread(
               id: id,
-              title: autoTitle(conversation, fallback: '新会话'),
+              title: autoTitle(conversation, fallback: '图片'),
               updatedAt: _latestMessageTime(conversation),
             ),
           );
@@ -198,7 +215,10 @@ class PrefsChatThreadStore implements ChatThreadStore {
       for (final thread in threads)
         if (prefs.containsKey(_threadKey(thread.id))) thread,
     ]..sort(_newestFirst);
-    if (valid.length != threads.length) {
+    if (emptyIds.contains(prefs.getString(_activeKey))) {
+      await prefs.remove(_activeKey);
+    }
+    if (valid.length != threads.length || indexHadDrafts) {
       await _writeIndex(prefs, valid);
     }
     return valid;

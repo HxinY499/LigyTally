@@ -18,6 +18,42 @@ AiConversation _conversation(String id, String title) => AiConversation(
 );
 
 void main() {
+  test('空草稿不落盘，自动保存也不会覆盖真实记录', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = PrefsChatThreadStore();
+    await store.save('draft', const AiConversation.empty('draft'));
+    expect(await store.load('draft'), isNull);
+    expect(await store.listThreads(), isEmpty);
+    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+
+    await store.save('draft', _conversation('draft', '午餐'));
+    await store.save('draft', const AiConversation.empty('draft'));
+    expect((await store.load('draft'))!.messages.single.text, '午餐');
+  });
+
+  for (final indexed in [true, false]) {
+    test('读取旧记录时过滤空会话，保留标题恰好叫新会话的真实消息（有索引 $indexed）', () async {
+      SharedPreferences.setMockInitialValues({
+        'ai_chat_active_thread_v1': 'empty',
+        'ai_chat_thread_v1_empty': jsonEncode(
+          const AiConversation.empty('empty').toJson(),
+        ),
+        'ai_chat_thread_v1_real': jsonEncode(
+          _conversation('real', '新会话').toJson(),
+        ),
+        if (indexed)
+          'ai_chat_threads_v1': jsonEncode([
+            {'id': 'empty', 'title': '新会话'},
+            {'id': 'real', 'title': '新会话'},
+          ]),
+      });
+      final store = PrefsChatThreadStore();
+      expect((await store.listThreads()).single.id, 'real');
+      expect(await store.readActiveThreadId(), isNull);
+      expect((await store.listThreads()).single.title, '新会话');
+    });
+  }
+
   test('多会话保存、排序、读取和删除', () async {
     SharedPreferences.setMockInitialValues({});
     final store = PrefsChatThreadStore();
@@ -70,18 +106,12 @@ void main() {
     expect(await store.load('broken'), isNull);
 
     final prefs = await SharedPreferences.getInstance();
-    expect(
-      prefs.getString('ai_chat_thread_v1_broken.corrupted'),
-      '{损坏的会话',
-    );
+    expect(prefs.getString('ai_chat_thread_v1_broken.corrupted'), '{损坏的会话');
 
     // 备份只留第一份现场；损坏数据也不该混进会话索引。
     await prefs.setString('ai_chat_thread_v1_broken', '又一次损坏');
     expect(await store.load('broken'), isNull);
-    expect(
-      prefs.getString('ai_chat_thread_v1_broken.corrupted'),
-      '{损坏的会话',
-    );
+    expect(prefs.getString('ai_chat_thread_v1_broken.corrupted'), '{损坏的会话');
     expect(await store.listThreads(), isEmpty);
 
     await store.delete('broken');

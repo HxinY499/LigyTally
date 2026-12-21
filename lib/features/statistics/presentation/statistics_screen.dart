@@ -144,8 +144,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
       ],
       slivers: [
         SliverPadding(
-          // 本页无 FAB，28 只是收尾留白。MediaQuery 的底部留白在贴底档下是 0
-          // （那块由底栏自己吃掉），悬浮档下是胶囊盖住的高度，见 `home_shell.dart`。
+          // 底栏和系统安全区之上再留 28。
           padding: EdgeInsets.only(
             bottom: 28 + MediaQuery.paddingOf(context).bottom,
           ),

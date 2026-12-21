@@ -7,6 +7,7 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
 
+import '../../../core/branding/app_brand.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_density.dart';
 import '../../../core/theme/app_text.dart';
@@ -51,7 +52,7 @@ class AiTabNavigation {
 /// AI 助手的唯一页面。
 ///
 /// 气泡和 Markdown 来自 flutter_ai_elements。
-/// 滚动和页头布局在 [AiChatPane]：记录贴着输入框，不跟页头一起滚。
+/// [AiChatPane] 中的记录贴着输入框，页头只按会话状态折叠。
 class AiChatScreen extends ConsumerStatefulWidget {
   const AiChatScreen({super.key, this.entry, this.active = true});
 
@@ -68,17 +69,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   AiChatSession? _session;
   AiSettings? _settings;
+  // 只有已发过消息的会话才有历史记录。草稿的临时 ID 只存在 controller 里。
   String? _threadId;
-  List<ChatThread> _threads = const [];
   VoidCallback? _detachStore;
   bool _loading = true;
   Object? _error;
   int _generation = 0;
   String _model = kDeepSeekDefaultModel;
   AiReasoningEffort _reasoning = AiReasoningEffort.fallback;
-  String _headerTitle = '新会话';
   late AiEntry? _entry = widget.entry;
-  String? _draftId;
   bool _firstOpen = true;
 
   @override
@@ -111,7 +110,26 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     _detachStore = null;
   }
 
-  Future<void> _initialize() async {
+  Future<AiConversation> _restoreConversation(String? id) async {
+    if (id == null) {
+      final threads = await _store.listThreads();
+      final activeId = await _store.readActiveThreadId();
+      id = threads.any((thread) => thread.id == activeId)
+          ? activeId
+          : threads.firstOrNull?.id;
+    }
+    final saved = id == null ? null : await _store.load(id);
+    if (saved != null && saved.messages.isNotEmpty) return saved;
+    return AiConversation.empty(_store.newThreadId());
+  }
+
+  Future<void> _initialize({String? threadId, bool newDraft = false}) async {
+    // 从设置返回时保持当前草稿，避免回到上一次真正发送过消息的会话。
+    if (newDraft || threadId != null) _entry = null;
+    final draft =
+        newDraft ||
+        _entry != null ||
+        (threadId == null && _session != null && _threadId == null);
     final generation = ++_generation;
     _disposeSession();
     if (mounted) {
@@ -131,32 +149,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           _model = settings.model;
           _reasoning = settings.reasoning;
           _threadId = null;
-          _threads = const [];
           _loading = false;
         });
         return;
       }
 
-      final threads = await _store.listThreads();
-      final activeId = await _store.readActiveThreadId();
-      final String threadId;
-      if (_entry != null) {
-        // 外部入口使用独立草稿，未发送便返回时不污染原对话或会话列表。
-        threadId = _draftId ??= _store.newThreadId();
-      } else if (activeId != null &&
-          threads.any((thread) => thread.id == activeId)) {
-        threadId = activeId;
-      } else if (threads.isNotEmpty) {
-        threadId = threads.first.id;
-      } else {
-        threadId = _store.newThreadId();
-      }
-      var initial = await _store.load(threadId);
-      if (initial == null) {
-        initial = AiConversation.empty(threadId);
-        if (_entry == null) await _store.save(threadId, initial);
-      }
-      if (_entry == null) await _store.writeActiveThreadId(threadId);
+      final initial = draft
+          ? AiConversation.empty(_store.newThreadId())
+          : await _restoreConversation(threadId);
+      if (!mounted || generation != _generation) return;
       final session = await AiChatSession.create(
         database: ref.read(databaseProvider),
         ledgerService: ref.read(ledgerServiceProvider),
@@ -169,10 +170,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         return;
       }
       _session = session;
-      _threadId = threadId;
-      _detachStore = _attachAll(session.chat, threadId);
-      final refreshed = await _store.listThreads();
-      if (!mounted || generation != _generation) return;
+      _threadId = initial.messages.isEmpty ? null : initial.id;
+      if (_threadId != null) {
+        await _store.writeActiveThreadId(initial.id);
+        if (!mounted || generation != _generation) return;
+      }
+      _detachStore = _attachAll(session.chat, initial.id);
       final entry = _entry;
       final automaticImage =
           entry != null &&
@@ -187,14 +190,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           ModalRoute.of(context)?.isCurrent == true) {
         // 只在点击「芝麻解读」或已选择自动识别时触发。返回设置和重试初始化不重发。
         _entry = null;
-        unawaited(_store.writeActiveThreadId(threadId));
         unawaited(entry.send(session.chat));
       }
       setState(() {
         _settings = settings;
         _model = settings.model;
         _reasoning = settings.reasoning;
-        _threads = refreshed;
         _loading = false;
       });
     } on Object catch (error) {
@@ -246,77 +247,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     if (mounted) await _initialize();
   }
 
-  Future<void> _refreshThreads() async {
-    final threads = await _store.listThreads();
-    if (mounted) setState(() => _threads = threads);
-  }
-
-  Future<void> _openThread(String id, {AiConversation? initial}) async {
-    final settings = _settings ?? ref.read(aiSettingsProvider).value;
-    if (settings == null || !settings.hasKey) return;
-    final generation = ++_generation;
-    _disposeSession();
-    if (mounted) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    try {
-      _entry = null;
-      var conversation = initial ?? await _store.load(id);
-      if (conversation == null) {
-        conversation = AiConversation.empty(id);
-        await _store.save(id, conversation);
-      } else {
-        await _store.ensureThread(id, conversation);
-      }
-      await _store.writeActiveThreadId(id);
-      final session = await AiChatSession.create(
-        database: ref.read(databaseProvider),
-        ledgerService: ref.read(ledgerServiceProvider),
-        settings: settings,
-        initial: conversation,
-        approval: _approval,
-      );
-      if (!mounted || generation != _generation) {
-        session.dispose();
-        return;
-      }
-      _session = session;
-      _threadId = id;
-      _detachStore = _attachAll(session.chat, id);
-      final threads = await _store.listThreads();
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _threads = threads;
-        _loading = false;
-      });
-    } on Object catch (error) {
-      if (!mounted || generation != _generation) return;
-      setState(() {
-        _loading = false;
-        _error = error;
-      });
-    }
-  }
-
   Future<void> _newConversation() async {
-    if (_session != null && _session!.chat.messages.isEmpty) {
-      showAppToast(context, message: '当前已经是新会话');
-      return;
-    }
-    // 列表里已有没说过话的空会话时直接复用，避免每点一次就多一个「新会话」。
-    for (final thread in _threads) {
-      if (thread.id == _threadId) continue;
-      final conversation = await _store.load(thread.id);
-      if (!mounted) return;
-      if (conversation == null || conversation.messages.isNotEmpty) continue;
-      await _openThread(thread.id, initial: conversation);
-      return;
-    }
-    final id = _store.newThreadId();
-    await _openThread(id, initial: AiConversation.empty(id));
+    // 重复点新建不清空正在编辑的草稿。
+    if (_session != null && _threadId == null) return;
+    await _initialize(newDraft: true);
   }
 
   /// attachStore 在流式期间不保存（等一轮结束才落盘），长思考/长回复中途
@@ -331,11 +265,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       final last = messages.last;
       if (last.role != AiRole.user) return;
       if (!savedUserIds.add(last.id)) return;
-      if (_entry != null && threadId == _draftId) {
-        _entry = null;
+      unawaited(_store.save(threadId, chat.conversation));
+      if (_threadId == null) {
+        // 普通提问、快捷问题、外部引用和图片都在首次提交后才成为会话。
+        setState(() {
+          _threadId = threadId;
+          _entry = null;
+        });
         unawaited(_store.writeActiveThreadId(threadId));
       }
-      unawaited(_store.save(threadId, chat.conversation));
     }
 
     chat.addListener(earlySave);
@@ -346,18 +284,20 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   Future<void> _openConversationSheet() async {
-    await _refreshThreads();
+    final threads = await _store.listThreads();
     if (!mounted) return;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => _ConversationSheet(
-        threads: _threads,
+        threads: threads,
         activeId: _threadId,
         onSelect: (thread) {
           Navigator.of(sheetContext).pop();
-          if (thread.id != _threadId) unawaited(_openThread(thread.id));
+          if (thread.id != _threadId) {
+            unawaited(_initialize(threadId: thread.id));
+          }
         },
         onDelete: (thread) {
           Navigator.of(sheetContext).pop();
@@ -400,16 +340,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       return false;
     }
     if (!mounted) return true;
-    if (deletingActive) {
-      final remaining = await _store.listThreads();
-      if (remaining.isNotEmpty) {
-        await _openThread(remaining.first.id);
-      } else {
-        await _newConversation();
-      }
-    } else {
-      await _refreshThreads();
-    }
+    if (deletingActive) await _initialize();
     return true;
   }
 
@@ -488,53 +419,30 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     return pickChatImages(context);
   }
 
-  String _titleFrom(UseChatController chat) {
-    for (final message in chat.messages) {
-      if (message.role != AiRole.user) continue;
-      final text = message.text.trim().replaceAll(RegExp(r'\s+'), ' ');
-      if (text.isNotEmpty) return text;
-      if (message.parts.whereType<FilePart>().isNotEmpty) return '图片';
-    }
-    return '新会话';
-  }
-
-  Widget? _headerCenter() {
-    final session = _session;
-    if (session != null) {
-      return ListenableBuilder(
-        listenable: session.chat,
-        builder: (context, _) {
-          final title = _titleFrom(session.chat);
-          _headerTitle = title;
-          return _ConversationTitle(
-            title: title,
-            onTap: () => unawaited(_openConversationSheet()),
-          );
-        },
-      );
-    }
-    if (_settings?.hasKey != true || _threadId == null) return null;
-    return _ConversationTitle(
-      title: _headerTitle,
-      onTap: () => unawaited(_openConversationSheet()),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final chatting = _settings?.hasKey == true && _threadId != null;
+    // 冷启动恢复历史时直接显示紧凑态，避免先闪一下空会话的大标题。
+    if (_loading && _settings == null) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
     final actions = <Widget>[
       AppHeaderAction(
         icon: FLucideIcons.settings2,
         tooltip: 'AI 设置',
         onTap: _openSettings,
       ),
-      if (chatting)
+      if (_settings?.hasKey == true) ...[
+        AppHeaderAction(
+          icon: FLucideIcons.history,
+          tooltip: '会话列表',
+          onTap: _loading ? null : () => unawaited(_openConversationSheet()),
+        ),
         AppHeaderAction(
           icon: FLucideIcons.messageSquarePlus,
           tooltip: '新建会话',
-          onTap: () => unawaited(_newConversation()),
+          onTap: _loading ? null : () => unawaited(_newConversation()),
         ),
+      ],
     ];
     final Widget body;
     if (_loading) {
@@ -561,8 +469,8 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     }
     return Scaffold(
       body: AppTopBar(
-        title: 'AI 助手',
-        center: _headerCenter(),
+        title: kAiAssistantName,
+        expanded: _threadId == null,
         actions: actions,
         body: context.colors.hasWallpaper
             ? ColoredBox(
@@ -1334,47 +1242,6 @@ class _SheetTextButton extends StatelessWidget {
             fontSize: 14,
             fontWeight: FontWeight.w500,
             color: onTap == null ? colors.inactive : colors.ink,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ConversationTitle extends StatelessWidget {
-  const _ConversationTitle({required this.title, required this.onTap});
-
-  final String title;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Tooltip(
-      message: '切换会话',
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: context.radii.chipAll,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-          child: Row(
-            children: [
-              Flexible(
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    height: 1.2,
-                    color: colors.ink,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Icon(FLucideIcons.chevronDown, size: 16, color: colors.muted),
-            ],
           ),
         ),
       ),

@@ -24,7 +24,7 @@ import '../features/settings/presentation/settings_screen.dart';
 import '../features/statistics/presentation/statistics_screen.dart';
 import '../shared/widgets/app_widgets.dart';
 
-/// 四个主页面 + 贴底固定导航栏。
+/// 四个主页面和底部导航栏。
 ///
 /// 换 IndexedStack 为 PageView：左右滑动即可切页，与底部导航双向同步。
 /// 「记一笔」是居中悬浮的主按钮（FAB），落在导航栏上方：
@@ -196,8 +196,6 @@ class _HomeShellState extends ConsumerState<HomeShell>
   Widget build(BuildContext context) {
     final floating = ref.watch(navBarStyleProvider) == NavBarStyle.floating;
     final selecting = ref.watch(ledgerSelectingProvider);
-    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
-    final safeBottom = MediaQuery.paddingOf(context).bottom;
     final pages = PageView(
       controller: _controller,
       onPageChanged: (value) {
@@ -225,36 +223,10 @@ class _HomeShellState extends ConsumerState<HomeShell>
         if (!didPop && _index == _tabAi) _jumpTo(_tabLedger);
       },
       child: Scaffold(
-        // 悬浮档要的是内容真的从胶囊底下穿过去，而不是给它留一条空带子——
-        // 留白的方案看起来就是「一条底栏，只是形状改成了胶囊」。
-        extendBody: floating,
-        // 内容穿过去之后，四个一级页必须知道底部有多少高度被盖住了，否则
-        // 最后一张卡会压在胶囊下面。
-        //
-        // 走 MediaQuery 的 padding 而不是从这里往下传一个数：贴底档下 Scaffold
-        // 自己就会把底部安全区从 body 的 MediaQuery 里摘掉（那块留白由底栏自己
-        // 吃），于是页面侧只要一律加上 `paddingOf(context).bottom`，两档就都对了，
-        // 不需要在页面里判断当前是哪一档。
-        body: Builder(
-          builder: (context) {
-            final media = MediaQuery.of(context);
-            // extendBody 会把底栏高度写进 padding。输入框仅需避让一次；
-            // 键盘打开时 Scaffold 已经将可用空间缩到键盘上方。
-            final bottom = !floating
-                ? media.padding.bottom
-                : _index == _tabAi
-                ? (keyboardOpen
-                      ? 0.0
-                      : safeBottom + _BottomNavBar.floatingOverlap)
-                : media.padding.bottom + _BottomNavBar.floatingOverlap;
-            return MediaQuery(
-              data: media.copyWith(
-                padding: media.padding.copyWith(bottom: bottom),
-              ),
-              child: pages,
-            );
-          },
-        ),
+        // 两种底栏都要透出背后的滚动内容。Scaffold 把底栏实际高度（含
+        // 安全区）写入页面的 padding.bottom，键盘盖住底栏时会自动取消。
+        extendBody: true,
+        body: pages,
         // 记一笔：居中悬浮在导航栏上方，只在明细出现。
         // AI 的输入框不能被离场中的按钮挡住。
         // 用 centerFloat 而非 centerDocked：docked 会让 FAB 半嵌进栏里，
@@ -395,10 +367,7 @@ class _AddDock extends StatelessWidget {
 /// - 贴底：铺满 + 一道极淡顶线，安全区留白吃在栏内；
 /// - 悬浮：四周留白的胶囊 + 阴影，内容从它底下穿过去。
 ///
-/// 悬浮档必须配 `Scaffold.extendBody`。只给胶囊加一圈外边距是不够的：
-/// 那圈留白会露出 Scaffold 的底色，看起来仍然是「一条完整的底栏，
-/// 只是里面画了个胶囊」——留白和栏在观感上是一回事。真正让人觉得它浮着的，
-/// 是能看见内容在它旁边和底下继续流动。
+/// 模糊范围只覆盖栏本身，悬浮胶囊四周的内容保持清晰。
 class _BottomNavBar extends StatefulWidget {
   const _BottomNavBar({
     required this.index,
@@ -441,11 +410,6 @@ class _BottomNavBar extends StatefulWidget {
   /// 胶囊离屏幕下沿的距离：太小不像浮着，太大又白吃掉一截内容。
   static const _floatBottomInset = 10.0;
 
-  /// 悬浮档下这条栏盖住的内容高度（不含系统安全区）。
-  ///
-  /// 一级页靠它撑出底部留白，否则最后一张卡会压在胶囊下面。
-  static const floatingOverlap = _floatHeight + _floatBottomInset;
-
   @override
   State<_BottomNavBar> createState() => _BottomNavBarState();
 }
@@ -471,7 +435,16 @@ class _BottomNavBarState extends State<_BottomNavBar> {
       ),
     );
 
+    // 沿用页头完全折叠时的模糊与透明度，底栏自己画顶线或胶囊描边。
+    Widget glass(Widget child) => AppChromeGlass(
+      translucency: 1,
+      background: colors.surface,
+      showDivider: false,
+      child: child,
+    );
+
     if (widget.floating) {
+      final radius = BorderRadius.circular(_BottomNavBar._floatHeight / 2);
       return Padding(
         padding: EdgeInsets.fromLTRB(
           _BottomNavBar._floatSideInset,
@@ -479,34 +452,39 @@ class _BottomNavBarState extends State<_BottomNavBar> {
           _BottomNavBar._floatSideInset,
           _BottomNavBar._floatBottomInset + bottomInset,
         ),
-        child: Container(
-          height: _BottomNavBar._floatHeight,
+        child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.surface,
-            // 胶囊：半径 = 高度一半，不跟全局圆角档位走。选「直角」时把
-            // 悬浮栏压成方块，那不是圆角设置该管的事（见 AppRadius 文档）。
-            borderRadius: BorderRadius.circular(_BottomNavBar._floatHeight / 2),
-            border: Border.all(color: colors.lineSoft),
-            // 沿用卡片阴影而不是另调一份：悬浮栏和内容卡是同一个「浮起来的
-            // 白面」，浮在不同高度会让人以为它们不是一套东西。
+            borderRadius: radius,
             boxShadow: colors.shadowCard,
           ),
-          clipBehavior: Clip.antiAlias,
-          child: row,
+          child: ClipRRect(
+            borderRadius: radius,
+            child: glass(
+              Container(
+                height: _BottomNavBar._floatHeight,
+                decoration: BoxDecoration(
+                  borderRadius: radius,
+                  border: Border.all(color: colors.lineSoft),
+                ),
+                child: row,
+              ),
+            ),
+          ),
         ),
       );
     }
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surface,
-        border: Border(top: BorderSide(color: colors.lineSoft)),
-      ),
-      child: SizedBox(
-        height: _BottomNavBar._barHeight + bottomInset,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: bottomInset),
-          child: row,
+    return glass(
+      DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: colors.lineSoft)),
+        ),
+        child: SizedBox(
+          height: _BottomNavBar._barHeight + bottomInset,
+          child: Padding(
+            padding: EdgeInsets.only(bottom: bottomInset),
+            child: row,
+          ),
         ),
       ),
     );

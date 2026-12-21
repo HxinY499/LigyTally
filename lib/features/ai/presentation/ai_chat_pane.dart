@@ -207,7 +207,7 @@ class _AiChatPaneState extends State<AiChatPane> {
         Expanded(
           child: ListenableBuilder(
             listenable: widget.controller,
-            builder: (context, _) => _transcript(),
+            builder: (context, _) => _messages(context),
           ),
         ),
         // 把页头、错误条和系统键盘以外的实际空间传给输入区。
@@ -251,13 +251,35 @@ class _AiChatPaneState extends State<AiChatPane> {
     );
   }
 
+  Widget _messages(BuildContext context) {
+    final empty = widget.empty;
+    if (empty == null) return _transcript();
+    final welcome =
+        widget.controller.messages.isEmpty && !widget.controller.status.isBusy;
+    return AnimatedSwitcher(
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : context.motion(const Duration(milliseconds: 120)),
+      child: welcome
+          ? LayoutBuilder(
+              key: const ValueKey('welcome'),
+              builder: (context, room) {
+                // 普通输入保留欢迎区。外部引用已有提问，或长草稿
+                // 挤得放不下两条推荐时，把空间留给编辑器。
+                if (_hasDraft &&
+                    (widget.entry != null || room.maxHeight < 96)) {
+                  return const SizedBox.shrink();
+                }
+                return empty;
+              },
+            )
+          : _transcript(),
+    );
+  }
+
   Widget _transcript() {
     final messages = widget.controller.messages;
     final busy = widget.controller.status.isBusy;
-    if (widget.empty != null && messages.isEmpty && !busy) {
-      return _hasDraft ? const SizedBox.shrink() : widget.empty!;
-    }
-
     // Keep one slot per assistant turn, including the submitted placeholder.
     // Tool messages and subsequent assistant chunks belong to that same slot.
     final rows = <({String key, AiMessage? message, String? userId})>[];

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:forui/forui.dart';
 
+import '../../core/theme/app_motion.dart';
 import '../../core/theme/app_text.dart';
 import '../../core/theme/app_theme.dart';
 
@@ -16,9 +17,8 @@ import '../../core/theme/app_theme.dart';
 /// 二级页（记一笔、分类管理）默认就是那条紧凑条：返回与标题同一行，
 /// 不再展开——任务页要的是立刻动手，大标题只会和返回箭头挤在一起。
 ///
-/// 实现形态是 [SliverPersistentHeader]（pinned），**不是**并列在 Column 里的
-/// 固定条。这是毛玻璃唯一可行的形态：Column 形态下内容永远走不到页头背后。
-/// 代价是**页面内容必须以 sliver 形式交进来**，见 [AppPageHeader.slivers]。
+/// 滚动页用 [SliverPersistentHeader]（pinned）。聊天页的列表反向滚动，
+/// 用 [AppTopBar.expanded] 按会话状态折叠，同样复用 [_HeaderContent]。
 ///
 /// 四条硬性一致规则（由 test/app_page_header_test.dart 锁死）：
 /// 1. **所有一级页展开高度相同** = [kAppHeaderExpandedHeight]，
@@ -220,9 +220,8 @@ class _BackButton extends StatelessWidget {
   }
 }
 
-/// 吸顶铬层的底板：底色 + 毛玻璃 + 随通透度淡入的分隔线。
+/// 页头、吸顶条和底部导航共用的毛玻璃底板。
 ///
-/// 页头、记账页月份条、分类管理收支条共用这一份，令牌才能对得上。
 /// [translucency] 0 = 背后没有内容穿过（不挂 [BackdropFilter]），
 /// 1 = 完全吸顶（底色降到 [_kGlassOpacity]、模糊拉到 [_kGlassBlurSigma]）。
 class AppChromeGlass extends StatelessWidget {
@@ -231,9 +230,13 @@ class AppChromeGlass extends StatelessWidget {
     required this.translucency,
     required this.child,
     this.background,
+    this.showDivider = true,
   });
 
   final double translucency;
+
+  /// 默认在下沿绘制分隔线。底栏的边线由各自的外形决定。
+  final bool showDivider;
 
   /// 底色。
   ///
@@ -274,14 +277,16 @@ class AppChromeGlass extends StatelessWidget {
     Widget layer = DecoratedBox(
       decoration: BoxDecoration(
         color: fill,
-        border: Border(
-          bottom: BorderSide(
-            // 分隔线随折叠淡入：静止时页头与内容同色无缝，
-            // 一滚才分层 —— iOS / Notion 的通用手法。
-            color: colors.lineSoft.withValues(alpha: translucency),
-            width: _kDividerThickness,
-          ),
-        ),
+        border: !showDivider
+            ? null
+            : Border(
+                bottom: BorderSide(
+                  // 分隔线随折叠淡入：静止时页头与内容同色无缝，
+                  // 一滚才分层 —— iOS / Notion 的通用手法。
+                  color: colors.lineSoft.withValues(alpha: translucency),
+                  width: _kDividerThickness,
+                ),
+              ),
       ),
       child: child,
     );
@@ -598,11 +603,9 @@ class AppPageHeader extends StatelessWidget {
   }
 }
 
-/// 应用统一页头（二级页面用）。
+/// 应用统一页头（二级页面、独立滚动的聊天页）。
 ///
-/// 与一级页共用 [_HeaderContent] 的紧凑态：返回箭头与 20px 标题同一行，
-/// **没有**大标题、也不随滚动折叠。任务页（记一笔、分类管理）要的是
-/// 立刻动手，不是再看一遍封面。
+/// 二级页始终使用 [_HeaderContent] 的紧凑态，返回箭头与 20px 标题同一行。
 ///
 /// 毛玻璃仍在：内容滚过页头背后时挂上，和一级页吸顶后同一套令牌。
 ///
@@ -620,7 +623,7 @@ class AppTopBar extends StatelessWidget {
   const AppTopBar({
     super.key,
     required this.title,
-    this.center,
+    this.expanded = false,
     this.slivers = const [],
     this.body,
     this.actions,
@@ -631,10 +634,8 @@ class AppTopBar extends StatelessWidget {
 
   final String title;
 
-  /// 非空时替换紧凑条中间的标题。返回和右侧操作仍在原来的位置。
-  ///
-  /// 只作用于固定页头（[body]）。滚动页头继续用左对齐的 [title]。
-  final Widget? center;
+  /// 固定主体所在的一级页可以用这个开关展开大标题。带返回箭头时保持紧凑。
+  final bool expanded;
 
   /// 页头下方的滚动内容。
   final List<Widget> slivers;
@@ -670,7 +671,7 @@ class AppTopBar extends StatelessWidget {
         children: [
           _FixedHeader(
             title: title,
-            center: center,
+            expanded: expanded && !showBack,
             actions: actions,
             showBack: showBack,
             // 刻意把**没解析过**的值传下去：页头要能分清「调用方没指定」和
@@ -716,61 +717,18 @@ class AppTopBar extends StatelessWidget {
   }
 }
 
-/// 固定页头的中间槽：返回和右侧操作钉在两端，[center] 占中间剩余宽度。
-class _CenteredHeader extends StatelessWidget {
-  const _CenteredHeader({
-    required this.center,
-    required this.actions,
-    required this.showBack,
-  });
-
-  final Widget center;
-  final List<Widget>? actions;
-  final bool showBack;
-
-  @override
-  Widget build(BuildContext context) {
-    final actionList = actions ?? const <Widget>[];
-    return SizedBox(
-      height: kAppHeaderHeight,
-      child: Row(
-        children: [
-          if (showBack)
-            const Padding(
-              padding: EdgeInsets.only(left: _actionEdgeInset),
-              child: _BackButton(),
-            )
-          else
-            const SizedBox(width: kAppHeaderGutter),
-          Expanded(child: center),
-          if (actionList.isEmpty)
-            const SizedBox(width: kAppHeaderGutter)
-          else
-            Padding(
-              padding: const EdgeInsets.only(right: _actionEdgeInset),
-              child: Row(mainAxisSize: MainAxisSize.min, children: actionList),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-/// 二级页的固定页头。几何与吸顶条的紧凑态相同，但不在滚动体里。
-///
-/// 内容不会从它背后穿过，所以不挂毛玻璃。底边留一条分隔线，
-/// 避免正文直接贴上标题。
+/// 聊天记录不从固定页头背后穿过，只随折叠进度淡入底线。
 class _FixedHeader extends StatelessWidget {
   const _FixedHeader({
     required this.title,
-    required this.center,
+    required this.expanded,
     required this.actions,
     required this.showBack,
     required this.background,
   });
 
   final String title;
-  final Widget? center;
+  final bool expanded;
   final List<Widget>? actions;
   final bool showBack;
   final Color? background;
@@ -778,37 +736,40 @@ class _FixedHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final top = MediaQuery.paddingOf(context).top;
-    return SizedBox(
-      height: top + kAppHeaderHeight,
-      width: double.infinity,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          border: Border(
-            bottom: BorderSide(
-              color: context.colors.lineSoft,
-              width: _kDividerThickness,
-            ),
-          ),
-        ),
+    final duration = MediaQuery.disableAnimationsOf(context)
+        ? Duration.zero
+        : context.motion(const Duration(milliseconds: 220));
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: expanded ? 0.0 : 1.0),
+      duration: duration,
+      curve: Curves.easeOutCubic,
+      builder: (context, t, _) => SizedBox(
+        height:
+            top + ui.lerpDouble(kAppHeaderExpandedHeight, kAppHeaderHeight, t)!,
+        width: double.infinity,
         child: AppChromeGlass(
           translucency: 0,
           background: background,
-          child: Padding(
-            padding: EdgeInsets.only(top: top),
-            child: Material(
-              type: MaterialType.transparency,
-              child: center == null
-                  ? _HeaderContent(
-                      t: 1,
-                      title: title,
-                      actions: actions,
-                      showBack: showBack,
-                    )
-                  : _CenteredHeader(
-                      center: center!,
-                      actions: actions,
-                      showBack: showBack,
-                    ),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                bottom: BorderSide(
+                  color: context.colors.lineSoft.withValues(alpha: t),
+                  width: _kDividerThickness,
+                ),
+              ),
+            ),
+            child: Padding(
+              padding: EdgeInsets.only(top: top),
+              child: Material(
+                type: MaterialType.transparency,
+                child: _HeaderContent(
+                  t: t,
+                  title: title,
+                  actions: actions,
+                  showBack: showBack,
+                ),
+              ),
             ),
           ),
         ),

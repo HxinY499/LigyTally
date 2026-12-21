@@ -11,6 +11,7 @@ import 'package:ligy_tally/core/preferences/summary_notifications.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ai/presentation/zhima.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
+import 'package:ligy_tally/shared/widgets/app_page_header.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 底栏第三个 tab 用芝麻头像，而不是线标。
@@ -78,6 +79,40 @@ void main() {
     final rowRect = tester.getRect(navRow());
     expect(rowRect.height, closeTo(rowHeight, 0.1));
     expect(rowRect.bottom, closeTo(rowBottom, 0.5));
+    final glass = find.ancestor(
+      of: navRow(),
+      matching: find.byType(AppChromeGlass),
+    );
+    final filter = find.ancestor(
+      of: navRow(),
+      matching: find.byType(BackdropFilter),
+    );
+    expect(filter, findsOneWidget);
+    expect(tester.widget<AppChromeGlass>(glass).translucency, 1);
+    final surface =
+        tester
+                .widget<DecoratedBox>(
+                  find
+                      .descendant(
+                        of: filter,
+                        matching: find.byType(DecoratedBox),
+                      )
+                      .first,
+                )
+                .decoration
+            as BoxDecoration;
+    expect(surface.color!.a, closeTo(0.82, 0.01));
+    expect(surface.border, isNull, reason: '底栏不应带上页头的下沿分隔线');
+
+    final page = find.byType(PageView).first;
+    final bounds = tester.getRect(page);
+    final blur = tester.getRect(filter);
+    expect(bounds.bottom, 844, reason: '页面要延伸到毛玻璃后面');
+    expect(
+      MediaQuery.paddingOf(tester.element(page)).bottom,
+      closeTo(bounds.bottom - blur.top, 0.1),
+      reason: '底栏和安全区只避让一次',
+    );
     if (capsuleHeight != null) {
       // 悬浮胶囊的高度含 1px 上下边；内容行在边框内侧。
       final capsule = find
@@ -86,6 +121,19 @@ void main() {
       final capsuleRect = tester.getRect(capsule);
       expect(capsuleRect.height, closeTo(capsuleHeight, 0.1));
       expectInside(rowRect, capsuleRect);
+      expect(blur, capsuleRect);
+      final clip = find
+          .ancestor(of: filter, matching: find.byType(ClipRRect))
+          .first;
+      expect(
+        tester.widget<ClipRRect>(clip).borderRadius,
+        BorderRadius.circular(capsuleHeight / 2),
+      );
+    } else {
+      expect(
+        blur,
+        Rect.fromLTRB(bounds.left, rowRect.top, bounds.right, bounds.bottom),
+      );
     }
 
     final image = inNav(find.byType(Image));

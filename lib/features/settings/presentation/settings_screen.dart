@@ -289,8 +289,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       title: '设置',
       slivers: [
         SliverPadding(
-          // MediaQuery 的底部留白在贴底档下是 0（那块由底栏自己吃掉），
-          // 悬浮档下是胶囊盖住的高度，见 `home_shell.dart`。
+          // 两种底栏的实际高度都已包含在页面的底部留白中。
           padding: EdgeInsets.fromLTRB(
             16,
             4,
