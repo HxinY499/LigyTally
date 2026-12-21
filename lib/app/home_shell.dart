@@ -15,6 +15,7 @@ import '../core/theme/app_theme.dart';
 import '../features/ai/application/ai_entry.dart';
 import '../features/ai/presentation/ai_chat_images.dart';
 import '../features/ai/presentation/ai_chat_screen.dart';
+import '../features/ai/presentation/zhima.dart';
 import '../features/ledger/application/providers.dart';
 import '../features/ledger/presentation/ledger_screen.dart';
 import '../features/ledger/presentation/template_sheet.dart';
@@ -388,6 +389,7 @@ class _AddDock extends StatelessWidget {
 /// 底部导航栏：四个 tab 均分宽度。
 ///
 /// 选中态不做底色块——只靠图标/文字变品牌蓝 + 图标弹入来表达。
+/// AI 的图标是彩色芝麻，不染色；选中与否交给文字颜色和同一套弹入。
 ///
 /// 两种形态（见 [NavBarStyle]）共用同一个 [Row]，区别只在外壳：
 /// - 贴底：铺满 + 一道极淡顶线，安全区留白吃在栏内；
@@ -397,7 +399,7 @@ class _AddDock extends StatelessWidget {
 /// 那圈留白会露出 Scaffold 的底色，看起来仍然是「一条完整的底栏，
 /// 只是里面画了个胶囊」——留白和栏在观感上是一回事。真正让人觉得它浮着的，
 /// 是能看见内容在它旁边和底下继续流动。
-class _BottomNavBar extends StatelessWidget {
+class _BottomNavBar extends StatefulWidget {
   const _BottomNavBar({
     required this.index,
     required this.onChange,
@@ -408,10 +410,21 @@ class _BottomNavBar extends StatelessWidget {
   final ValueChanged<int> onChange;
   final bool floating;
 
-  static const _items = [
+  /// 线标边长。芝麻不走这个尺寸：PNG 四周的留白会让它比旁边瘦一圈。
+  static const _glyphSize = 20.0;
+
+  /// 四个 tab 共用的图标槽高度，芝麻按这个边长画。
+  ///
+  /// 槽比线标高，文字才落在同一条基线上，栏高也不会被某一格单独撑开。
+  /// [ZhimaEntryIcon.inlineSize] 补上留白之后，和 20 的线标看起来齐平。
+  static const _iconSlot = ZhimaEntryIcon.inlineSize;
+
+  static const _labelGap = 4.0;
+
+  static const _items = <({IconData? icon, String label})>[
     (icon: FLucideIcons.receiptText, label: '明细'),
     (icon: FLucideIcons.chartPie, label: '统计'),
-    (icon: FLucideIcons.sparkles, label: 'AI'),
+    (icon: null, label: 'AI'),
     (icon: FLucideIcons.settings2, label: '设置'),
   ];
 
@@ -434,38 +447,45 @@ class _BottomNavBar extends StatelessWidget {
   static const floatingOverlap = _floatHeight + _floatBottomInset;
 
   @override
+  State<_BottomNavBar> createState() => _BottomNavBarState();
+}
+
+class _BottomNavBarState extends State<_BottomNavBar> {
+  /// 切 tab、重绘、贴底/悬浮互换都不重抽。外壳一换，子树可能被卸掉再挂上，
+  /// 头像记在栏上，下面的 key 再把同一行留在树上，避免空一帧。
+  final ZhimaAvatar _avatar = ZhimaAvatar.random();
+  final GlobalKey _tabsKey = GlobalKey();
+
+  @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final bottomInset = MediaQuery.of(context).padding.bottom;
-    final row = Row(
-      children: [
-        for (var i = 0; i < _items.length; i++)
-          Expanded(
-            child: _NavItem(
-              icon: _items[i].icon,
-              label: _items[i].label,
-              selected: index == i,
-              onTap: () => onChange(i),
-            ),
-          ),
-      ],
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final index = widget.index;
+    final row = KeyedSubtree(
+      key: _tabsKey,
+      child: Row(
+        children: [
+          for (var i = 0; i < _BottomNavBar._items.length; i++)
+            Expanded(child: _tab(i, index)),
+        ],
+      ),
     );
 
-    if (floating) {
+    if (widget.floating) {
       return Padding(
         padding: EdgeInsets.fromLTRB(
-          _floatSideInset,
+          _BottomNavBar._floatSideInset,
           0,
-          _floatSideInset,
-          _floatBottomInset + bottomInset,
+          _BottomNavBar._floatSideInset,
+          _BottomNavBar._floatBottomInset + bottomInset,
         ),
         child: Container(
-          height: _floatHeight,
+          height: _BottomNavBar._floatHeight,
           decoration: BoxDecoration(
             color: colors.surface,
             // 胶囊：半径 = 高度一半，不跟全局圆角档位走。选「直角」时把
             // 悬浮栏压成方块，那不是圆角设置该管的事（见 AppRadius 文档）。
-            borderRadius: BorderRadius.circular(_floatHeight / 2),
+            borderRadius: BorderRadius.circular(_BottomNavBar._floatHeight / 2),
             border: Border.all(color: colors.lineSoft),
             // 沿用卡片阴影而不是另调一份：悬浮栏和内容卡是同一个「浮起来的
             // 白面」，浮在不同高度会让人以为它们不是一套东西。
@@ -483,12 +503,33 @@ class _BottomNavBar extends StatelessWidget {
         border: Border(top: BorderSide(color: colors.lineSoft)),
       ),
       child: SizedBox(
-        height: _barHeight + bottomInset,
+        height: _BottomNavBar._barHeight + bottomInset,
         child: Padding(
           padding: EdgeInsets.only(bottom: bottomInset),
           child: row,
         ),
       ),
+    );
+  }
+
+  Widget _tab(int i, int index) {
+    final item = _BottomNavBar._items[i];
+    final selected = index == i;
+    void onTap() => widget.onChange(i);
+    final icon = item.icon;
+    if (icon == null) {
+      return _NavItem.mark(
+        mark: ZhimaEntryIcon(avatar: _avatar, size: _BottomNavBar._iconSlot),
+        label: item.label,
+        selected: selected,
+        onTap: onTap,
+      );
+    }
+    return _NavItem(
+      icon: icon,
+      label: item.label,
+      selected: selected,
+      onTap: onTap,
     );
   }
 }
@@ -498,15 +539,25 @@ class _BottomNavBar extends StatelessWidget {
 /// 图标常态就是正常大小（1.0）；**只在被激活的那一刻**播一次脉冲——
 /// 先快速压到 [_dip] 再弹回 1.0（[Curves.easeOutBack]带一点超调）。
 /// 缩放只作用在图标上，文字仅跟随颜色渐变。
+///
+/// [mark] 是彩色芝麻。四个 tab 的图标都放进同一高度的槽里，文字基线才对齐。
 class _NavItem extends StatefulWidget {
   const _NavItem({
-    required this.icon,
+    required IconData this.icon,
     required this.label,
     required this.selected,
     required this.onTap,
-  });
+  }) : mark = null;
 
-  final IconData icon;
+  const _NavItem.mark({
+    required Widget this.mark,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  }) : icon = null;
+
+  final IconData? icon;
+  final Widget? mark;
   final String label;
   final bool selected;
   final VoidCallback onTap;
@@ -569,6 +620,7 @@ class _NavItemState extends State<_NavItem>
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final icon = widget.icon;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
@@ -576,17 +628,24 @@ class _NavItemState extends State<_NavItem>
         duration: context.motion(const Duration(milliseconds: 220)),
         curve: Curves.easeOutCubic,
         tween: ColorTween(end: widget.selected ? colors.action : colors.muted),
-        builder: (context, color, _) => Column(
+        builder: (context, color, stableMark) => Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            // AnimatedBuilder 只包Icon：脉冲的每一帧都不去重建下面的文字。
-            AnimatedBuilder(
-              animation: _scale,
-              builder: (context, child) =>
-                  Transform.scale(scale: _scale.value, child: child),
-              child: Icon(widget.icon, size: 20, color: color),
+            SizedBox(
+              height: _BottomNavBar._iconSlot,
+              child: Center(
+                // 脉冲只包图标：每一帧都不去重建下面的文字。
+                child: AnimatedBuilder(
+                  animation: _scale,
+                  builder: (context, child) =>
+                      Transform.scale(scale: _scale.value, child: child),
+                  child:
+                      stableMark ??
+                      Icon(icon!, size: _BottomNavBar._glyphSize, color: color),
+                ),
+              ),
             ),
-            const SizedBox(height: 4),
+            const SizedBox(height: _BottomNavBar._labelGap),
             Text(
               widget.label,
               style: TextStyle(
@@ -600,6 +659,7 @@ class _NavItemState extends State<_NavItem>
             ),
           ],
         ),
+        child: widget.mark,
       ),
     );
   }
