@@ -104,7 +104,7 @@ class ZhimaEntryIcon extends StatefulWidget {
 
   final ZhimaAvatar? avatar;
 
-  /// 正方形边长。页头入口用 [headerSize]，标题和徽章用 [inlineSize]。
+  /// 正方形边长。页头入口用 [headerSize]，选项徽章用 [inlineSize]。
   final double size;
 
   /// 页头入口边长。
@@ -113,7 +113,7 @@ class ZhimaEntryIcon extends StatefulWidget {
   /// 28 落在 40 的热区中央。
   static const double headerSize = 28;
 
-  /// 标题行和选项徽章的边长，与对话里的头像一致。
+  /// 选项徽章的边长，与对话里的头像一致。
   static const double inlineSize = 24;
 
   final String? semanticLabel;

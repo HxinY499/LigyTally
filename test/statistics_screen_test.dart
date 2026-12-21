@@ -765,7 +765,9 @@ void main() {
         ),
         findsOneWidget,
       );
+      expect(find.byType(ZhimaEntryIcon), findsOneWidget);
       expect(find.text('消费洞察'), findsNothing);
+      expect(find.text('芝麻解读'), findsNothing);
       // 周期选择器五档齐全。
       for (final period in StatisticsPeriod.values) {
         expect(find.text(period.label), findsOneWidget);
@@ -926,15 +928,34 @@ void main() {
       expect(find.text('¥123.45'), findsWidgets);
       expect(find.text(expenseCategory.name), findsWidgets);
       expect(find.text('消费洞察'), findsOneWidget);
-      expect(find.text('AI 解读'), findsOneWidget);
+      expect(find.text('芝麻解读'), findsOneWidget);
+      expect(find.text('AI 解读'), findsNothing);
+      final insightCard = find
+          .ancestor(of: find.text('消费洞察'), matching: find.byType(StatsCard))
+          .first;
+      expect(
+        find.descendant(of: insightCard, matching: find.text('本期支出')),
+        findsNothing,
+      );
       final insightRow = find
           .ancestor(of: find.text('消费洞察'), matching: find.byType(Row))
           .first;
       expect(
         find.descendant(of: insightRow, matching: find.byType(ZhimaEntryIcon)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: insightRow,
+          matching: find.byIcon(FLucideIcons.chevronRight),
+        ),
         findsOneWidget,
       );
-      expect(find.byType(ZhimaEntryIcon), findsNWidgets(2));
+      expect(find.byType(ZhimaEntryIcon), findsOneWidget);
+      expect(
+        tester.getRect(find.text('消费洞察')).left,
+        closeTo(tester.getRect(find.text('本期趋势')).left, 0.5),
+      );
       expect(find.textContaining('本期只记录了 1 笔'), findsOneWidget);
       // 唯一一个分类必然占 100%。
       expect(find.text('100%'), findsOneWidget);

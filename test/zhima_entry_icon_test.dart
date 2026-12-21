@@ -353,7 +353,7 @@ void main() {
       await tester.pump(Duration.zero);
     });
 
-    testWidgets('统计页切换周期后页头和消费洞察各自保持原头像', (tester) async {
+    testWidgets('统计页切换周期后页头保持原头像，消费洞察标题无头像', (tester) async {
       tester.view.physicalSize = const Size(1000, 3000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -395,31 +395,42 @@ void main() {
       final insightRow = find
           .ancestor(of: find.text('消费洞察'), matching: find.byType(Row))
           .first;
-      final insight = find.descendant(
-        of: insightRow,
-        matching: find.byType(Image),
-      );
       expect(find.text('消费洞察'), findsOneWidget);
+      expect(find.text('芝麻解读'), findsOneWidget);
+      expect(
+        find.descendant(of: insightRow, matching: find.text('芝麻解读')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: insightRow,
+          matching: find.byIcon(FLucideIcons.chevronRight),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: insightRow, matching: find.byType(ZhimaEntryIcon)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: insightRow, matching: find.byType(Image)),
+        findsNothing,
+      );
       final headerAsset = assetOf(tester, header);
-      final insightAsset = assetOf(tester, insight);
       expect(heads, contains(headerAsset));
-      expect(heads, contains(insightAsset));
       expect(tester.widget<Image>(header).width, ZhimaEntryIcon.headerSize);
       expect(tester.widget<Image>(header).height, ZhimaEntryIcon.headerSize);
-      expect(tester.widget<Image>(insight).width, ZhimaEntryIcon.inlineSize);
-      expect(tester.widget<Image>(insight).height, ZhimaEntryIcon.inlineSize);
+      expect(find.byType(ZhimaEntryIcon), findsOneWidget);
       final headerButton = tester.getRect(find.byTooltip('问问 AI'));
       final headerRect = tester.getRect(header);
       expectCentered(headerRect, headerButton);
       expectInside(headerRect, headerButton);
       expect(headerRect.top, greaterThanOrEqualTo(0));
       expect(headerRect.bottom, lessThanOrEqualTo(kAppHeaderExpandedHeight));
-      final titleRect = tester.getRect(find.text('消费洞察'));
-      final insightRect = tester.getRect(insight);
-      final insightRowRect = tester.getRect(insightRow);
-      expect(insightRect.center.dy, closeTo(titleRect.center.dy, 0.5));
-      expect(titleRect.left - insightRect.right, closeTo(7, 0.5));
-      expectInside(insightRect, insightRowRect);
+      expect(
+        tester.getRect(find.text('消费洞察')).left,
+        closeTo(tester.getRect(find.text('本期趋势')).left, 0.5),
+      );
       expect(
         tester.widget<Icon>(find.byIcon(FLucideIcons.filter)).size,
         kAppHeaderIconSize,
@@ -430,13 +441,18 @@ void main() {
         await settle(tester);
         expect(assetOf(tester, header), headerAsset);
         expect(find.text('消费洞察'), findsOneWidget);
-        final insightAfter = find.descendant(
-          of: find
-              .ancestor(of: find.text('消费洞察'), matching: find.byType(Row))
-              .first,
-          matching: find.byType(Image),
+        expect(find.text('芝麻解读'), findsOneWidget);
+        final insightAfter = find
+            .ancestor(of: find.text('消费洞察'), matching: find.byType(Row))
+            .first;
+        expect(
+          find.descendant(
+            of: insightAfter,
+            matching: find.byType(ZhimaEntryIcon),
+          ),
+          findsNothing,
         );
-        expect(assetOf(tester, insightAfter), insightAsset);
+        expect(find.byType(ZhimaEntryIcon), findsOneWidget);
       }
 
       await tester.pumpWidget(const SizedBox.shrink());

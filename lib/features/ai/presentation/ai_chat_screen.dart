@@ -164,7 +164,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           initial.messages.isEmpty &&
           (entry.analyzeNow || automaticImage) &&
           ModalRoute.of(context)?.isCurrent == true) {
-        // 只在点击「AI 解读」或已选择自动识别时触发。返回设置和重试初始化不重发。
+        // 只在点击「芝麻解读」或已选择自动识别时触发。返回设置和重试初始化不重发。
         _entry = null;
         unawaited(_store.writeActiveThreadId(threadId));
         unawaited(entry.send(session.chat));
