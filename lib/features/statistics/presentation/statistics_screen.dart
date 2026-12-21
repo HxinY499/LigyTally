@@ -51,9 +51,6 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
   /// 这种没人要求的连带效果。结余只加在这张卡上：分类构成没法把净额画成饼。
   int _comparisonKind = 0;
 
-  /// 消费洞察标题旁的猫头。查询会换 Key 重建，头像记在页面上才不会跟着换。
-  final _insightAvatar = ZhimaAvatar.random();
-
   void _shift(int direction) {
     setState(() => _window = _window.shifted(direction));
   }
@@ -203,11 +200,6 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                           children: [
                             Row(
                               children: [
-                                ZhimaEntryIcon(
-                                  avatar: _insightAvatar,
-                                  size: ZhimaEntryIcon.inlineSize,
-                                ),
-                                const SizedBox(width: 7),
                                 Expanded(
                                   child: Text(
                                     '消费洞察',
@@ -229,7 +221,7 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
                                       Text(
-                                        'AI 解读',
+                                        '芝麻解读',
                                         style: TextStyle(fontSize: 13),
                                       ),
                                       Icon(FLucideIcons.chevronRight, size: 15),
