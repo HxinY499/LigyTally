@@ -7,10 +7,9 @@ import 'ai_transaction_cards.dart';
 
 /// 回答正文。账单和图表标记画在它们出现的位置。
 class AiAnswerBlocks extends StatelessWidget {
-  const AiAnswerBlocks({super.key, required this.text, this.streaming = false});
+  const AiAnswerBlocks({super.key, required this.text});
 
   final String text;
-  final bool streaming;
 
   @override
   Widget build(BuildContext context) {
@@ -21,10 +20,12 @@ class AiAnswerBlocks extends StatelessWidget {
       children: [
         for (final block in blocks)
           switch (block) {
-            AiAnswerTextBlock(:final text) => _AnswerText(
-              text: text,
-              streaming: streaming,
-            ),
+            // Streaming MarkdownTextRenderer uses a separate typewriter.
+            // Paint each controller snapshot directly, including the first.
+            AiAnswerTextBlock(:final text) =>
+              text.trim().isEmpty
+                  ? const SizedBox.shrink()
+                  : AiResponse(text: text),
             AiAnswerBillsBlock(:final ids) => Padding(
               key: ValueKey('bills-${ids.join(',')}'),
               padding: const EdgeInsets.only(top: 4, bottom: 8),
@@ -38,18 +39,5 @@ class AiAnswerBlocks extends StatelessWidget {
           },
       ],
     );
-  }
-}
-
-class _AnswerText extends StatelessWidget {
-  const _AnswerText({required this.text, required this.streaming});
-
-  final String text;
-  final bool streaming;
-
-  @override
-  Widget build(BuildContext context) {
-    if (text.trim().isEmpty) return const SizedBox.shrink();
-    return const MarkdownTextRenderer().render(text, isStreaming: streaming);
   }
 }

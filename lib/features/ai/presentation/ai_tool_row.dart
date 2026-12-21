@@ -8,8 +8,14 @@ import 'ai_downward_reveal.dart';
 
 /// 一次工具调用：分类图标 + 一句说明。点开才看参数和结果，外面不套方框。
 class AiToolRow extends StatefulWidget {
-  const AiToolRow({super.key, required this.call, this.result});
+  const AiToolRow({
+    super.key,
+    required this.call,
+    this.working = true,
+    this.result,
+  });
 
+  final bool working;
   final ToolCallPart call;
   final ToolResultPart? result;
 
@@ -26,7 +32,7 @@ class _AiToolRowState extends State<AiToolRow> {
     final failed =
         (widget.result?.isError ?? false) ||
         widget.call.state == ToolCallState.error;
-    final running = widget.result == null && !failed;
+    final running = widget.working && widget.result == null && !failed;
     final color = failed
         ? colors.danger
         : running

@@ -13,13 +13,13 @@ import '../application/ai_entry.dart';
 import '../application/ai_context_usage.dart';
 import '../application/ai_platform.dart';
 import '../application/ai_turn_format.dart';
+import 'ai_arrival.dart';
+import 'ai_chat_scroll.dart';
 import 'ai_composer_bar.dart';
 import 'ai_context_usage_button.dart';
 import 'ai_message_share.dart';
 import 'ai_turn_body.dart';
-import 'ai_turn_label.dart';
 import 'ai_user_message.dart';
-import 'zhima.dart';
 
 const _zh = AiLocalizations(
   send: '发送',
@@ -92,8 +92,10 @@ class AiChatPane extends StatefulWidget {
 }
 
 class _AiChatPaneState extends State<AiChatPane> {
-  final ScrollController _scroll = ScrollController();
-  late int _messageCount = widget.controller.messages.length;
+  final ScrollController _scroll = AiChatScrollController();
+  late int _messageCount;
+  String? _sentId;
+  Set<String> _seen = {};
   ChatStatus? _status;
 
   /// 用户往上翻过这段距离后，才给出「回到最新」。
@@ -103,6 +105,7 @@ class _AiChatPaneState extends State<AiChatPane> {
   @override
   void initState() {
     super.initState();
+    _messageCount = widget.controller.messages.length;
     _status = widget.controller.status;
     widget.controller.addListener(_onChat);
   }
@@ -116,7 +119,7 @@ class _AiChatPaneState extends State<AiChatPane> {
     _messageCount = widget.controller.messages.length;
     _status = widget.controller.status;
     _showJump = false;
-    _revealLatest();
+    _sentId = null;
   }
 
   @override
@@ -135,10 +138,14 @@ class _AiChatPaneState extends State<AiChatPane> {
     final messages = widget.controller.messages;
     final sentByUser =
         messages.length > _messageCount &&
-        messages.isNotEmpty &&
-        messages.last.role == AiRole.user;
+        messages[_messageCount].role == AiRole.user;
+    final sentId = sentByUser ? messages[_messageCount].id : null;
     _messageCount = messages.length;
-    if (sentByUser) _revealLatest();
+    if (sentByUser) {
+      _sentId = sentId;
+      _seen = {};
+      _revealLatest();
+    }
   }
 
   void _haptic() {
@@ -153,8 +160,11 @@ class _AiChatPaneState extends State<AiChatPane> {
   /// 用户在看历史时发出新消息，把视口拉回最新一条。
   /// 已经贴在底部时反向列表自己会把新内容留在输入框上方，不必再滚。
   void _revealLatest() {
+    final controller = widget.controller;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted || controller != widget.controller || !_scroll.hasClients) {
+        return;
+      }
       if (_scroll.position.pixels <= 1) return;
       _jumpToLatest();
     });
@@ -164,7 +174,7 @@ class _AiChatPaneState extends State<AiChatPane> {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
     }
-    final show = notification.metrics.pixels > 280;
+    final show = notification.metrics.pixels > 1;
     if (show != _showJump) setState(() => _showJump = show);
     return false;
   }
@@ -243,16 +253,39 @@ class _AiChatPaneState extends State<AiChatPane> {
 
   Widget _transcript() {
     final messages = widget.controller.messages;
-    final showLoader = widget.controller.status == ChatStatus.submitted;
-    if (widget.empty != null &&
-        messages.isEmpty &&
-        !showLoader &&
-        !widget.controller.status.isBusy) {
+    final busy = widget.controller.status.isBusy;
+    if (widget.empty != null && messages.isEmpty && !busy) {
       return _hasDraft ? const SizedBox.shrink() : widget.empty!;
     }
 
-    final results = toolResultsIn(messages);
+    // Keep one slot per assistant turn, including the submitted placeholder.
+    // Tool messages and subsequent assistant chunks belong to that same slot.
+    final rows = <({String key, AiMessage? message, String? userId})>[];
+    String? userId;
+    var hasReply = false;
+    for (final message in messages) {
+      if (message.role == AiRole.tool) continue;
+      if (message.role == AiRole.assistant) {
+        if (hasReply) continue;
+        hasReply = true;
+        rows.add((key: 'reply-$userId', message: message, userId: userId));
+      } else {
+        if (message.role == AiRole.user) {
+          userId = message.id;
+          hasReply = false;
+        }
+        rows.add((
+          key: 'message-${message.id}',
+          message: message,
+          userId: message.id,
+        ));
+      }
+    }
+    if (busy && !hasReply) {
+      rows.add((key: 'reply-$userId', message: null, userId: userId));
+    }
     final list = ListView.builder(
+      key: ObjectKey(widget.controller),
       controller: _scroll,
       reverse: true,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
@@ -260,71 +293,67 @@ class _AiChatPaneState extends State<AiChatPane> {
         parent: ScrollConfiguration.of(context).getScrollPhysics(context),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 2),
-      itemCount: messages.length + (showLoader ? 1 : 0),
+      itemCount: rows.length,
+      findChildIndexCallback: (key) {
+        final index = rows.indexWhere((row) => ValueKey(row.key) == key);
+        return index < 0 ? null : rows.length - 1 - index;
+      },
       itemBuilder: (context, index) {
-        if (showLoader && index == 0) {
-          final started = widget.turnStartedAt?.call();
-          return Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  AiTurnLabel(avatar: ZhimaAvatar.thinking, startedAt: started),
-                  const AiLoader(),
-                ],
-              ),
-            ),
-          );
-        }
-        final fromBottom = showLoader ? index - 1 : index;
-        final message = messages[messages.length - 1 - fromBottom];
-        if (message.role == AiRole.tool) return const SizedBox.shrink();
-        if (message.role == AiRole.assistant) {
-          if (!isAssistantTurnHead(message, messages)) {
-            return const SizedBox.shrink();
-          }
-          final fixedMs =
-              turnTimingMs(message) ?? widget.elapsedOverride?.call(message.id);
-          final live = fixedMs == null ? widget.turnStartedAt?.call() : null;
-          final lastUser = messages.lastIndexWhere(
-            (item) => item.role == AiRole.user,
-          );
-          final headIndex = messages.indexWhere(
-            (item) => item.id == message.id,
-          );
-          final working =
-              widget.controller.status.isBusy && headIndex > lastUser;
-          return AiTurnBody(
-            key: ValueKey(message.id),
-            turn: messagesInTurn(message, messages),
-            results: results,
+        final row = rows[rows.length - 1 - index];
+        final message = row.message;
+        final seen = _sentId != null && row.userId == _sentId ? _seen : null;
+        if (message == null || message.role == AiRole.assistant) {
+          final fixedMs = message == null
+              ? null
+              : turnTimingMs(message) ??
+                    widget.elapsedOverride?.call(message.id);
+          final working = busy && index == 0;
+          final turn = message == null
+              ? <AiMessage>[]
+              : messagesInTurn(message, messages);
+          final body = AiTurnBody(
+            turn: turn,
+            results: toolResultsIn(turn),
             working: working,
             fixedMs: fixedMs,
-            startedAt: live,
+            startedAt: working && fixedMs == null
+                ? widget.turnStartedAt?.call()
+                : null,
+          );
+          return AiArrivalScope(
+            key: ValueKey(row.key),
+            seen: seen,
+            child: index == 0 ? AiReplyAnchor(child: body) : body,
           );
         }
         final shareable =
             message.status != AiMessageStatus.streaming &&
             userMessageIsShareable(message);
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            AiUserMessage(
-              key: ValueKey(message.id),
-              // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
-              message: message.copyWith(
-                parts: message.parts
-                    .where((part) => part is! DataPart)
-                    .toList(),
+        return AiArrivalScope(
+          key: ValueKey(row.key),
+          seen: seen,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              AiArrival(
+                id: 'bubble',
+                bubble: true,
+                child: AiUserMessage(
+                  key: ValueKey(message.id),
+                  // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
+                  message: message.copyWith(
+                    parts: message.parts
+                        .where((part) => part is! DataPart)
+                        .toList(),
+                  ),
+                ),
               ),
-            ),
-            if (shareable)
-              AiMessageShareButton.user(message: message)
-            else
-              const SizedBox(height: 12),
-          ],
+              if (shareable)
+                AiMessageShareButton.user(message: message)
+              else
+                const SizedBox(height: 12),
+            ],
+          ),
         );
       },
     );
@@ -352,7 +381,7 @@ class _AiChatPaneState extends State<AiChatPane> {
   void _jumpToLatest() {
     if (!_scroll.hasClients) return;
     final duration = context.motion(const Duration(milliseconds: 220));
-    if (duration == Duration.zero) {
+    if (duration == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
       _scroll.jumpTo(0);
       return;
     }

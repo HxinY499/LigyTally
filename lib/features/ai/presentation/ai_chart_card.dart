@@ -17,6 +17,7 @@ import '../../statistics/presentation/stats_charts.dart';
 import '../../statistics/presentation/stats_design.dart';
 import '../../statistics/presentation/stats_exclusion.dart';
 import '../application/ai_turn_format.dart';
+import 'ai_arrival.dart';
 
 /// AI 回答正文 `<chart>` 标记渲染的实时统计图卡。
 ///
@@ -110,7 +111,9 @@ class _AiChartCardState extends ConsumerState<AiChartCard> {
 }
 
 class _ChartShell extends StatelessWidget {
+  final String id;
   const _ChartShell({
+    required this.id,
     required this.title,
     required this.caption,
     required this.child,
@@ -123,20 +126,23 @@ class _ChartShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
-      color: colors.surface,
-      shape: context.radii.cardShape(),
-      clipBehavior: Clip.antiAlias,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            StatsSectionHeader(title: title, caption: caption),
-            const SizedBox(height: 14),
-            child,
-          ],
+    return AiArrival(
+      id: 'chart-$id',
+      child: Material(
+        color: colors.surface,
+        shape: context.radii.cardShape(),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              StatsSectionHeader(title: title, caption: caption),
+              const SizedBox(height: 14),
+              child,
+            ],
+          ),
         ),
       ),
     );
@@ -227,6 +233,7 @@ class _TrendCard extends StatelessWidget {
                 lastMonth.year == now.year && lastMonth.month == now.month;
 
             return _ChartShell(
+              id: spec.identityKey,
               title: spec.title ?? defaultTitle,
               caption: captionParts.join(' · '),
               child: SizedBox(
@@ -248,6 +255,7 @@ class _TrendCard extends StatelessWidget {
         if (!hasData) return const SizedBox.shrink();
 
         return _ChartShell(
+          id: spec.identityKey,
           title: spec.title ?? defaultTitle,
           caption: captionParts.join(' · '),
           child: SizedBox(
@@ -375,7 +383,10 @@ class _CategoryCardState extends State<_CategoryCard> {
         final totals = snapshot.data;
         if (totals == null || totals.isEmpty) return const SizedBox.shrink();
         final stats = StatsTokens.of(context);
-        final totalCents = totals.fold<int>(0, (s, item) => s + item.totalCents);
+        final totalCents = totals.fold<int>(
+          0,
+          (s, item) => s + item.totalCents,
+        );
         if (totalCents <= 0) return const SizedBox.shrink();
         final slices = _buildSlices(totals, stats);
         final validSelected = _selected >= 0 && _selected < slices.length
@@ -383,6 +394,7 @@ class _CategoryCardState extends State<_CategoryCard> {
             : -1;
 
         return _ChartShell(
+          id: spec.identityKey,
           title: spec.title ?? defaultTitle,
           caption: captionParts.join(' · '),
           child: Row(
@@ -555,6 +567,7 @@ class _DeltaCardState extends State<_DeltaCard> {
         final stats = StatsTokens.of(context);
 
         return _ChartShell(
+          id: spec.identityKey,
           title: spec.title ?? '$kindLabel分类变化',
           caption: captionParts.join(' · '),
           child: Column(
@@ -661,7 +674,10 @@ class _CompactDeltaRow extends StatelessWidget {
                     color: color,
                   ),
                   const SizedBox(width: 2),
-                  Text(_magnitude(), style: stats.rowMeta.copyWith(color: color)),
+                  Text(
+                    _magnitude(),
+                    style: stats.rowMeta.copyWith(color: color),
+                  ),
                 ],
               ),
             ],
