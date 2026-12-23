@@ -20,7 +20,7 @@ class AiAnswerBlocks extends StatelessWidget {
   final String messageId;
   final AiShareCards cards;
 
-  /// 只在分享预览时提供，优先展示已固定的卡片。
+  /// 只在分享导出时提供，优先展示已固定的卡片。
   final VoidCallback? onCardReady;
 
   @override

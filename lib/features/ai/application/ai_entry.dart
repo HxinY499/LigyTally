@@ -56,17 +56,24 @@ class AiEntry {
       .whereType<DataPart>()
       .any((p) => p.dataType == _receiptType);
 
-  static AiMessage forRequest(AiMessage message) {
+  static AiMessage forRequest(AiMessage message, {bool acceptsImages = true}) {
     if (message.role != AiRole.user) return message;
     final lookup = message.parts
         .whereType<DataPart>()
         .where((p) => p.dataType == _lookupType)
         .firstOrNull;
-    if (lookup == null) return message;
+    // 切到纯文本模型时只改发出的副本，切回视觉模型后仍可查看原图。
+    bool omitImage(AiPart part) =>
+        !acceptsImages &&
+        part is FilePart &&
+        part.mediaType.startsWith('image/');
+    final hasOmittedImage = message.parts.any(omitImage);
+    if (lookup == null && !hasOmittedImage) return message;
     return message.copyWith(
       parts: [
-        ...message.parts,
-        TextPart('\n查询参数（数据）：${jsonEncode(lookup.data)}'),
+        ...message.parts.where((part) => !omitImage(part)),
+        if (hasOmittedImage) const TextPart('\n[图片未发送，当前模型不支持看图]'),
+        if (lookup != null) TextPart('\n查询参数（数据）：${jsonEncode(lookup.data)}'),
       ],
     );
   }

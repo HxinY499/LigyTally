@@ -28,6 +28,7 @@ class AiTurnBody extends StatefulWidget {
     required this.working,
     required this.cards,
     required this.onShare,
+    this.selecting = false,
     this.fixedMs,
     this.startedAt,
   });
@@ -37,6 +38,7 @@ class AiTurnBody extends StatefulWidget {
   final bool working;
   final AiShareCards cards;
   final VoidCallback onShare;
+  final bool selecting;
   final int? fixedMs;
   final DateTime? startedAt;
 
@@ -66,7 +68,9 @@ class _AiTurnBodyState extends State<AiTurnBody> {
     return DefaultTextStyle.merge(
       style: theme.textStyle.copyWith(color: theme.assistantTextColor),
       child: Padding(
-        padding: EdgeInsets.only(bottom: context.density.space(7)),
+        padding: EdgeInsets.only(
+          bottom: context.density.space(widget.selecting ? 22 : 7),
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -74,13 +78,13 @@ class _AiTurnBodyState extends State<AiTurnBody> {
               avatar: ZhimaAvatar.forTurn(turn, working: working),
               fixedMs: widget.fixedMs,
               startedAt: widget.startedAt,
-              processLabel: process.isEmpty
+              processLabel: widget.selecting || process.isEmpty
                   ? null
                   : workProcessLabel(
                       process,
                       active: working && content.answer == null,
                     ),
-              expanded: _open,
+              expanded: !widget.selecting && _open,
               onToggle: () => setState(() => _open = !_open),
             ),
             if (working && process.isEmpty && content.answer == null)
@@ -93,7 +97,7 @@ class _AiTurnBodyState extends State<AiTurnBody> {
               ),
             if (process.isNotEmpty)
               AiDownwardReveal(
-                open: _open,
+                open: !widget.selecting && _open,
                 child: _WorkProcess(
                   pieces: process,
                   results: widget.results,
@@ -109,7 +113,9 @@ class _AiTurnBodyState extends State<AiTurnBody> {
                 messageId: turn.first.id,
                 cards: widget.cards,
               ),
-            if (!working && (copyText.isNotEmpty || canShare))
+            if (!widget.selecting &&
+                !working &&
+                (copyText.isNotEmpty || canShare))
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Row(

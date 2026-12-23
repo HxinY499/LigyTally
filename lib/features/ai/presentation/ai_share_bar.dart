@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -20,30 +21,147 @@ import 'ai_receipt.dart';
 import 'ai_share_cards.dart';
 import 'zhima.dart';
 
-enum _Action { save, share, copy }
+enum _Format { text, image }
 
-class AiSharePreview extends StatefulWidget {
-  const AiSharePreview({
-    super.key,
-    required this.messages,
-    required this.cards,
-  });
+class AiShareBar extends StatefulWidget {
+  const AiShareBar({super.key, required this.messages, required this.cards});
+
   final List<AiShareMessage> messages;
   final AiShareCards cards;
 
   @override
-  State<AiSharePreview> createState() => _AiSharePreviewState();
+  State<AiShareBar> createState() => _AiShareBarState();
 }
 
-class _AiSharePreviewState extends State<AiSharePreview> {
+class _AiShareBarState extends State<AiShareBar> {
+  _Export? _export;
+
+  @override
+  void didUpdateWidget(AiShareBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 改选时移除准备中的任务，避免旧内容加载完后仍弹出系统分享。
+    if (_export != null && !listEquals(oldWidget.messages, widget.messages)) {
+      _export = null;
+    }
+  }
+
+  void _start(_Format format) {
+    if (_export != null || widget.messages.isEmpty) return;
+    // 固定本次分享的消息和卡片，生成期间的对话更新不进入导出。
+    setState(() {
+      _export = _Export(
+        format: format,
+        messages: widget.messages,
+        cards: Map.of(widget.cards),
+        onDone: () => setState(() => _export = null),
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final canShareText = widget.messages.any(
+      (item) => item.user == null || userShareText(item.user!) != null,
+    );
+    return Stack(
+      children: [
+        // 长图需要真实绘制才能截图。让它在不透明工具栏背后排版，不占用聊天高度。
+        if (_export != null)
+          Positioned.fill(
+            child: ExcludeSemantics(child: IgnorePointer(child: _export!)),
+          ),
+        Material(
+          color: colors.surface,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Divider(height: 1, color: colors.lineSoft),
+              Row(
+                children: [
+                  _option(_Format.text, FLucideIcons.type, '文本', canShareText),
+                  SizedBox(
+                    height: 26,
+                    child: VerticalDivider(width: 1, color: colors.line),
+                  ),
+                  _option(
+                    _Format.image,
+                    FLucideIcons.image,
+                    '图片',
+                    widget.messages.isNotEmpty,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _option(_Format format, IconData icon, String label, bool enabled) {
+    final colors = context.colors;
+    final active = _export?.format == format;
+    final color = enabled && (_export == null || active)
+        ? colors.action
+        : colors.inactive;
+    return Expanded(
+      child: InkWell(
+        onTap: enabled && _export == null ? () => _start(format) : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (active)
+                SizedBox.square(
+                  dimension: 22,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: color,
+                  ),
+                )
+              else
+                Icon(icon, size: 22, color: color),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.3,
+                  fontWeight: FontWeight.w500,
+                  color: enabled ? colors.ink : colors.inactive,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _Export extends StatefulWidget {
+  const _Export({
+    required this.format,
+    required this.messages,
+    required this.cards,
+    required this.onDone,
+  });
+  final _Format format;
+  final List<AiShareMessage> messages;
+  final AiShareCards cards;
+  final VoidCallback onDone;
+
+  @override
+  State<_Export> createState() => _ExportState();
+}
+
+class _ExportState extends State<_Export> {
   final _posterKey = GlobalKey();
   final _broken = <ImageProvider>{};
+  final _cardsReady = Completer<void>();
   bool _started = false;
-  bool _imagesReady = false;
-  bool _refreshScheduled = false;
-  _Action? _busy;
-  Timer? _timeout;
-  bool _slow = false;
 
   late final _requiredCards = {
     for (final message in widget.messages)
@@ -53,18 +171,28 @@ class _AiSharePreviewState extends State<AiSharePreview> {
         if (block is! AiAnswerTextBlock) cardKey(message.id, index, block),
   };
 
-  bool get _ready =>
-      _imagesReady && _requiredCards.every(widget.cards.containsKey);
+  bool get _image => widget.format == _Format.image;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _timeout = Timer(const Duration(seconds: 12), () {
-      if (mounted && !_ready) setState(() => _slow = true);
-    });
-    unawaited(_prepareImages());
+    _cardReady();
+    unawaited(_run());
+  }
+
+  void _cardReady() {
+    if (!_cardsReady.isCompleted &&
+        _requiredCards.every(widget.cards.containsKey)) {
+      _cardsReady.complete();
+    }
+  }
+
+  @override
+  void dispose() {
+    if (!_cardsReady.isCompleted) _cardsReady.complete();
+    super.dispose();
   }
 
   Future<void> _prepareImages() async {
@@ -83,36 +211,26 @@ class _AiSharePreviewState extends State<AiSharePreview> {
         onError: (error, stack) => _broken.add(image),
       );
     }
-    if (mounted) setState(() => _imagesReady = true);
   }
 
-  // 卡片在 build 里交付数据。下一帧替换为静态卡片后才允许导出。
-  void _cardReady() {
-    if (_refreshScheduled) return;
-    _refreshScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _refreshScheduled = false;
-      if (mounted) setState(() {});
-    });
-  }
-
-  @override
-  void dispose() {
-    _timeout?.cancel();
-    super.dispose();
-  }
-
-  Future<void> _run(_Action action) async {
-    if (_busy != null || !_ready) return;
-    setState(() => _busy = action);
+  Future<void> _run() async {
     try {
-      if (action == _Action.copy) {
-        final text = shareTranscriptText(widget.messages, widget.cards);
-        await Clipboard.setData(ClipboardData(text: text));
-        if (mounted) showAppToast(context, message: '已复制');
+      await Future.wait([
+        _cardsReady.future,
+        if (_image) _prepareImages(),
+      ]).timeout(const Duration(seconds: 12));
+      if (!mounted) return;
+      final box = context.findRenderObject()! as RenderBox;
+      final origin = box.localToGlobal(Offset.zero) & box.size;
+      if (!_image) {
+        await shareChatText(
+          shareTranscriptText(widget.messages, widget.cards),
+          origin,
+        );
         return;
       }
-      // 直接导出预览页上的整张图，滚动条、页头和操作区都在边界外。
+      // 把刚查到的账单、图表换为静态卡片，再截取整张长图。
+      setState(() {});
       await WidgetsBinding.instance.endOfFrame;
       if (!mounted) return;
       final boundary =
@@ -120,7 +238,7 @@ class _AiSharePreviewState extends State<AiSharePreview> {
               as RenderRepaintBoundary;
       final ratio = math.min(3.0, 8192 / boundary.size.longestSide);
       if (ratio < 0.75) {
-        showAppToast(context, message: '长图过长，请返回减少所选消息');
+        showAppToast(context, message: '长图过长，请减少所选消息');
         return;
       }
       final image = await boundary.toImage(pixelRatio: ratio);
@@ -133,160 +251,47 @@ class _AiSharePreviewState extends State<AiSharePreview> {
       if (!mounted) return;
       if (data == null) throw StateError('PNG 编码失败');
       final bytes = Uint8List.sublistView(data);
-      if (action == _Action.save) {
-        final saved = await saveChatImage(bytes);
-        if (mounted && saved) showAppToast(context, message: '图片已保存');
-      } else {
-        final size = MediaQuery.sizeOf(context);
-        await shareChatImage(
-          bytes,
-          Rect.fromCenter(
-            center: Offset(size.width / 2, size.height / 2),
-            width: 2,
-            height: 2,
-          ),
-        );
-      }
+      await shareChatImage(bytes, origin);
+    } on TimeoutException {
+      if (mounted) showAppToast(context, message: '加载时间较长，请稍后重试');
     } on Object {
       if (!mounted) return;
       showAppToast(
         context,
-        message: switch (action) {
-          _Action.copy => '复制失败',
-          _Action.share => '分享图片失败',
-          _Action.save => '保存图片失败',
-        },
+        message: _image ? '分享图片失败' : '分享文本失败',
         level: AppToastLevel.error,
       );
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) widget.onDone();
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
+    if (!_image && _cardsReady.isCompleted) return const SizedBox.expand();
     final theme = Theme.of(context);
-    final ready = _ready;
-    final canCopy = widget.messages.any(
-      (item) => item.user == null || userShareText(item.user!) != null,
-    );
-    return Scaffold(
-      body: AppTopBar(
-        title: '分享预览',
-        backgroundColor: colors.canvasBase,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              child: Center(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  decoration: BoxDecoration(
-                    border: Border.all(color: colors.line),
-                    borderRadius: context.radii.cardAll,
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: IgnorePointer(
-                    child: Theme(
-                      data: theme.copyWith(
-                        extensions: [
-                          ...theme.extensions.values.where(
-                            (value) => value is! AppMotion,
-                          ),
-                          const AppMotion(scale: 0),
-                        ],
-                      ),
-                      child: RepaintBoundary(
-                        key: _posterKey,
-                        child: AiSharePoster(
-                          messages: widget.messages,
-                          cards: widget.cards,
-                          broken: _broken,
-                          onCardReady: _cardReady,
-                        ),
-                      ),
-                    ),
-                  ),
+    return SingleChildScrollView(
+      primary: false,
+      physics: const NeverScrollableScrollPhysics(),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Theme(
+            data: theme.copyWith(
+              extensions: [
+                ...theme.extensions.values.where(
+                  (value) => value is! AppMotion,
                 ),
-              ),
-            ),
-            if (!ready)
-              ColoredBox(
-                color: colors.canvasBase,
-                child: Center(
-                  child: _slow
-                      ? const Text('加载时间较长，请稍后重试')
-                      : const CircularProgressIndicator(),
-                ),
-              ),
-          ],
-        ),
-        bottom: SafeArea(
-          top: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-            child: Row(
-              children: [
-                _action(_Action.save, FLucideIcons.download, '保存图片', ready),
-                _action(
-                  _Action.copy,
-                  FLucideIcons.copy,
-                  '复制文本',
-                  ready && canCopy,
-                ),
-                _action(_Action.share, FLucideIcons.share, '分享图片', ready),
+                const AppMotion(scale: 0),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _action(_Action action, IconData icon, String label, bool enabled) {
-    final colors = context.colors;
-    final primary = action == _Action.share;
-    final fg = !enabled
-        ? colors.inactive
-        : primary
-        ? colors.onAction
-        : colors.ink;
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3),
-        child: Material(
-          color: primary && enabled ? colors.action : colors.surface,
-          borderRadius: context.radii.blockAll,
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: enabled && _busy == null ? () => _run(action) : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (_busy == action)
-                    SizedBox.square(
-                      dimension: 19,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: fg,
-                      ),
-                    )
-                  else
-                    Icon(icon, size: 19, color: fg),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: fg,
-                    ),
-                  ),
-                ],
+            child: RepaintBoundary(
+              key: _posterKey,
+              child: AiSharePoster(
+                messages: widget.messages,
+                cards: widget.cards,
+                broken: _broken,
+                onCardReady: _cardReady,
               ),
             ),
           ),

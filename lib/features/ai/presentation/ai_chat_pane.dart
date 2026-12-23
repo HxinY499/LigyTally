@@ -15,6 +15,7 @@ import 'ai_arrival.dart';
 import 'ai_chat_scroll.dart';
 import 'ai_composer_bar.dart';
 import 'ai_message_share.dart';
+import 'ai_share_bar.dart';
 import 'ai_share_cards.dart';
 import 'ai_turn_body.dart';
 import 'ai_user_message.dart';
@@ -52,6 +53,7 @@ class AiChatPane extends StatefulWidget {
     this.banner,
     this.hintText = '问问账本',
     this.onPickAttachment,
+    this.onSelectingChanged,
     this.model,
     this.onPickModel,
     this.reasoningLabel,
@@ -61,6 +63,7 @@ class AiChatPane extends StatefulWidget {
   });
 
   final UseChatController controller;
+  final ValueChanged<bool>? onSelectingChanged;
   final Widget? empty;
   final AiEntry? entry;
 
@@ -91,6 +94,10 @@ class AiChatPane extends StatefulWidget {
 
 class _AiChatPaneState extends State<AiChatPane> {
   final AiShareCards _cards = {};
+  Map<String, AiShareMessage>? _choices;
+  final Set<String> _selected = {};
+  final _rowKeys = <String, GlobalKey>{};
+  bool get _selecting => _choices != null;
   final ScrollController _scroll = AiChatScrollController();
   late int _messageCount;
   String? _sentId;
@@ -116,6 +123,9 @@ class _AiChatPaneState extends State<AiChatPane> {
     oldWidget.controller.removeListener(_onChat);
     widget.controller.addListener(_onChat);
     _cards.clear();
+    _rowKeys.clear();
+    _choices = null;
+    _selected.clear();
     _messageCount = widget.controller.messages.length;
     _status = widget.controller.status;
     _showJump = false;
@@ -132,7 +142,18 @@ class _AiChatPaneState extends State<AiChatPane> {
   void _onChat() {
     final status = widget.controller.status;
     final wasBusy = _status?.isBusy ?? false;
-    if (wasBusy && !status.isBusy && mounted) _haptic();
+    if (wasBusy && !status.isBusy && mounted) {
+      _haptic();
+      // 生成结束后允许勾选新回复，不能自动把新内容加入已有选择。
+      if (_choices case final choices?) {
+        final items = shareMessages(widget.controller.messages, busy: false);
+        setState(() {
+          for (final item in items) {
+            choices.putIfAbsent(item.id, () => item);
+          }
+        });
+      }
+    }
     _status = status;
 
     final messages = widget.controller.messages;
@@ -181,22 +202,31 @@ class _AiChatPaneState extends State<AiChatPane> {
 
   @override
   Widget build(BuildContext context) {
-    return AiLocalizationsScope(
-      strings: _zh,
-      child: Column(
-        children: [
-          if (widget.banner != null) widget.banner!,
-          Expanded(
-            child: SafeArea(
-              top: false,
-              bottom: MediaQuery.viewInsetsOf(context).bottom == 0,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 760),
-                child: LayoutBuilder(builder: _pane),
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selecting) _cancelShare();
+      },
+      child: AiLocalizationsScope(
+        strings: _zh,
+        child: Column(
+          children: [
+            if (_selecting)
+              AiShareHeader(count: _selected.length, onCancel: _cancelShare)
+            else if (widget.banner != null)
+              widget.banner!,
+            Expanded(
+              child: SafeArea(
+                top: false,
+                bottom: MediaQuery.viewInsetsOf(context).bottom == 0,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 760),
+                  child: LayoutBuilder(builder: _pane),
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -211,22 +241,34 @@ class _AiChatPaneState extends State<AiChatPane> {
           ),
         ),
         // 把页头、错误条和系统键盘以外的实际空间传给输入区。
-        ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: constraints.maxHeight),
-          child: AiComposerBar(
-            controller: widget.controller,
-            entry: widget.entry,
-            onDraftChanged: (value) {
-              if (_hasDraft != value) setState(() => _hasDraft = value);
-            },
-            hintText: widget.hintText,
-            onPickAttachment: widget.onPickAttachment,
-            model: widget.model,
-            onPickModel: widget.onPickModel,
-            reasoningLabel: widget.reasoningLabel,
-            onPickReasoning: widget.onPickReasoning,
+        Visibility(
+          visible: !_selecting,
+          maintainState: true,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+            child: AiComposerBar(
+              controller: widget.controller,
+              entry: widget.entry,
+              onDraftChanged: (value) {
+                if (_hasDraft != value) setState(() => _hasDraft = value);
+              },
+              hintText: widget.hintText,
+              onPickAttachment: widget.onPickAttachment,
+              model: widget.model,
+              onPickModel: widget.onPickModel,
+              reasoningLabel: widget.reasoningLabel,
+              onPickReasoning: widget.onPickReasoning,
+            ),
           ),
         ),
+        if (_choices case final choices?)
+          AiShareBar(
+            messages: [
+              for (final item in choices.values)
+                if (_selected.contains(item.id)) item,
+            ],
+            cards: _cards,
+          ),
       ],
     );
   }
@@ -257,13 +299,79 @@ class _AiChatPaneState extends State<AiChatPane> {
     );
   }
 
-  void _share(String id) {
+  void _share(String id, String rowKey) {
     final chat = widget.controller;
-    showAiSharePicker(
-      context,
-      messages: shareMessages(chat.messages, busy: chat.status.isBusy),
-      anchorId: id,
-      cards: Map.of(_cards),
+    final items = shareMessages(chat.messages, busy: chat.status.isBusy);
+    final choices = {for (final item in items) item.id: item};
+    final anchor = choices[id];
+    if (anchor == null || _selecting) return;
+    _keepReadingPosition(rowKey);
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _choices = choices;
+      _selected.addAll([
+        for (final item in items)
+          if (item.turnId == anchor.turnId) item.id,
+      ]);
+    });
+    widget.onSelectingChanged?.call(true);
+  }
+
+  void _cancelShare() {
+    _keepReadingPosition();
+    setState(() {
+      _choices = null;
+      _selected.clear();
+    });
+    widget.onSelectingChanged?.call(false);
+  }
+
+  // 反向列表中，勾选列和回复按钮的显隐都会改变下方消息的高度。
+  // 进入时对齐触发消息，退出时对齐当前视口中部，贴底时仍然跟随最新消息。
+  void _keepReadingPosition([String? rowKey]) {
+    if (!_scroll.hasClients || _scroll.offset <= 1) return;
+    final middle = MediaQuery.sizeOf(context).height / 2;
+    RenderBox? anchor;
+    var distance = double.infinity;
+    for (final row in _rowKeys.entries) {
+      if (rowKey != null && row.key != rowKey) continue;
+      final box = row.value.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) continue;
+      final dy = box.localToGlobal(Offset.zero).dy;
+      if ((dy - middle).abs() < distance) {
+        anchor = box;
+        distance = (dy - middle).abs();
+      }
+    }
+    if (anchor == null) return;
+    final box = anchor;
+    final before = box.localToGlobal(Offset.zero).dy;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scroll.hasClients || !box.attached) return;
+      final delta = before - box.localToGlobal(Offset.zero).dy;
+      final position = _scroll.position;
+      if (delta.abs() < .5) return;
+      position.jumpTo(
+        (position.pixels + delta).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+      );
+    });
+  }
+
+  Widget _shareRow(String rowKey, String? id, Widget child) {
+    return AiShareRow(
+      key: _rowKeys.putIfAbsent(rowKey, GlobalKey.new),
+      selecting: _selecting,
+      checked: _selected.contains(id),
+      user: _choices?[id]?.user != null,
+      onToggle: id == null || _choices?[id] == null
+          ? null
+          : () => setState(() {
+              if (!_selected.remove(id)) _selected.add(id);
+            }),
+      child: child,
     );
   }
 
@@ -325,7 +433,8 @@ class _AiChatPaneState extends State<AiChatPane> {
               : messagesInTurn(message, messages);
           final body = AiTurnBody(
             cards: _cards,
-            onShare: () => _share(turn.first.id),
+            onShare: () => _share(turn.first.id, row.key),
+            selecting: _selecting,
             turn: turn,
             results: toolResultsIn(turn),
             working: working,
@@ -337,7 +446,11 @@ class _AiChatPaneState extends State<AiChatPane> {
           return AiArrivalScope(
             key: ValueKey(row.key),
             seen: seen,
-            child: index == 0 ? AiReplyAnchor(child: body) : body,
+            child: _shareRow(
+              row.key,
+              message?.id,
+              index == 0 ? AiReplyAnchor(child: body) : body,
+            ),
           );
         }
         // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
@@ -347,17 +460,21 @@ class _AiChatPaneState extends State<AiChatPane> {
         return AiArrivalScope(
           key: ValueKey(row.key),
           seen: seen,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: AiArrival(
-              id: 'bubble',
-              bubble: true,
-              child: AiUserActions(
-                message: visible,
-                onShare: () => _share(message.id),
-                child: AiUserMessage(
-                  key: ValueKey(message.id),
+          child: _shareRow(
+            row.key,
+            message.id,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: AiArrival(
+                id: 'bubble',
+                bubble: true,
+                child: AiUserActions(
                   message: visible,
+                  onShare: () => _share(message.id, row.key),
+                  child: AiUserMessage(
+                    key: ValueKey(message.id),
+                    message: visible,
+                  ),
                 ),
               ),
             ),
@@ -374,7 +491,7 @@ class _AiChatPaneState extends State<AiChatPane> {
           // 而不是贴着输入框。
           const SizedBox.expand(),
           Padding(padding: const EdgeInsets.only(top: 8), child: list),
-          if (_showJump && messages.isNotEmpty)
+          if (!_selecting && _showJump && messages.isNotEmpty)
             Positioned(
               left: 0,
               right: 0,

@@ -27,7 +27,7 @@ import 'package:ligy_tally/features/ai/presentation/ai_chat_images.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_arrival.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_turn_label.dart';
-import 'package:ligy_tally/features/ai/presentation/ai_share_preview.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_share_bar.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_screen.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_settings_screen.dart';
 import 'package:ligy_tally/features/ai/presentation/zhima.dart';
@@ -154,6 +154,11 @@ class _ShareDatabase extends AppDatabase {
     return super.transactionsByIds(ids);
   }
 }
+
+InkWell _shareOption(WidgetTester tester, String label) =>
+    tester.widget<InkWell>(
+      find.ancestor(of: find.text(label), matching: find.byType(InkWell)),
+    );
 
 Future<void> _waitForExport(WidgetTester tester, bool Function() done) async {
   // PNG 编码、临时文件写入由引擎与系统异步完成。
@@ -708,6 +713,19 @@ void main() {
     await tester.tap(find.text('低'));
     await tester.pumpAndSettle();
     expect(settings().reasoning, AiReasoningEffort.low);
+    final slider = find.byType(Slider);
+    expect(tester.widget<Slider>(slider).divisions, 3);
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text('低')).translate(0, -32),
+    );
+    await gesture.moveTo(tester.getCenter(slider));
+    await tester.pump();
+    await gesture.moveTo(tester.getCenter(slider).translate(130, 0));
+    await tester.pump();
+    expect(settings().reasoning, AiReasoningEffort.low);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(settings().reasoning, AiReasoningEffort.max);
     await tester.tap(find.byType(AppSwitch));
     await tester.pumpAndSettle();
     expect(settings().autoRecognizeShares, isTrue);
@@ -1011,6 +1029,15 @@ void main() {
     expect(find.text('低'), findsOneWidget);
     expect(find.text('高'), findsWidgets);
     expect(find.text('最高'), findsOneWidget);
+    final slider = find.byType(Slider);
+    expect(tester.widget<Slider>(slider).divisions, 3);
+    await tester.drag(slider, const Offset(-200, 0));
+    await tester.pumpAndSettle();
+    expect(slider, findsNothing);
+    final pane = tester.widget<AiChatPane>(find.byType(AiChatPane));
+    expect(pane.reasoningLabel, '关');
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('ai_deepseek_reasoning_v1'), 'off');
   });
 
   Future<void> seedThreads() async {
@@ -1178,6 +1205,55 @@ void main() {
     expect(tester.getTopLeft(pane).dy, kAppHeaderExpandedHeight);
     expect(await store.readActiveThreadId(), isNull);
     expect(await store.listThreads(), isEmpty);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
+  testWidgets('底栏芝麻原地选择消息，取消和系统返回都先退出多选', (tester) async {
+    const shares = MethodChannel('com.ligy.ligy_tally/image_shares');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(shares, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(shares, null));
+    await pumpConfigured(
+      tester,
+      const Size(390, 844),
+      home: const HomeShell(),
+      prepare: seedThreads,
+    );
+    await tester.tap(find.text('芝麻'));
+    await tester.pumpAndSettle();
+    final pane = find.byType(AiChatPane);
+    final original = tester.state(pane);
+    await tester.enterText(find.byType(TextField), '还没写完');
+    for (final cancel in [false, true]) {
+      await tester.longPress(find.text('房租是多少？'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      await tester.tap(find.text('分享'));
+      await tester.pumpAndSettle();
+      expect(tester.state(pane), same(original));
+      expect(find.text('选择对话'), findsOneWidget);
+      expect(find.text('明细'), findsNothing);
+      expect(find.byTooltip('会话列表'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.text('文本').hitTestable(), findsOneWidget);
+      expect(find.text('图片').hitTestable(), findsOneWidget);
+      await tester.dragFrom(
+        tester.getCenter(find.text('房租是多少？')),
+        const Offset(-340, 0),
+      );
+      await tester.pumpAndSettle();
+      if (cancel) {
+        await tester.tap(find.text('取消'));
+      } else {
+        await tester.binding.handlePopRoute();
+      }
+      await tester.pumpAndSettle();
+      expect(find.text('选择对话'), findsNothing);
+      expect(find.text('明细'), findsOneWidget);
+      expect(find.text('还没写完'), findsOneWidget);
+      expect(find.byTooltip('会话列表'), findsOneWidget);
+    }
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
@@ -1578,13 +1654,11 @@ void main() {
 
     await tester.tap(find.byTooltip('分享'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('预览长图'));
-    await tester.pumpAndSettle();
     expect(find.text('支出分类构成'), findsOneWidget);
     expect(find.text('60%'), findsOneWidget);
     expect(find.text('40%'), findsOneWidget);
-    final poster = tester.widget<AiSharePoster>(find.byType(AiSharePoster));
-    final summary = poster.cards.values.single.text;
+    final bar = tester.widget<AiShareBar>(find.byType(AiShareBar));
+    final summary = bar.cards.values.single.text;
     expect(summary, contains('餐饮 ¥60.00'));
     expect(summary, contains('交通 ¥40.00'));
     expect(summary, isNot(contains('<chart>')));
@@ -1722,16 +1796,24 @@ void main() {
     expect(find.text('分享'), findsOneWidget);
     await tester.tap(find.text('分享'));
     await tester.pumpAndSettle();
-    expect(find.text('已选 2 条消息'), findsOneWidget);
-    await tester.tap(find.text('预览长图'));
+    expect(find.text('已选 2'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(photos.first));
     await tester.pumpAndSettle();
-    expect(find.text('看看这些账单'), findsOneWidget);
+    expect(viewer, findsNothing);
+    expect(find.text('已选 1'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(photos.last));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2'), findsOneWidget);
+    await tester.tap(find.text('图片'));
+    await tester.pump();
     final poster = find.byType(AiSharePoster);
     final images = tester.widgetList<Image>(
       find.descendant(of: poster, matching: find.byType(Image)),
     );
     expect(images.where((image) => image.image is MemoryImage), hasLength(2));
-    expect(find.byTooltip('分享'), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('分享'), findsOneWidget);
   });
 
   testWidgets('纯图片历史消息可以看单张大图，长按只提供图片分享', (tester) async {
@@ -1766,6 +1848,11 @@ void main() {
     expect(find.text('复制'), findsNothing);
     expect(find.text('分享文本'), findsNothing);
     expect(find.text('分享'), findsOneWidget);
+    await tester.tap(find.text('分享'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1'), findsOneWidget);
+    expect(_shareOption(tester, '文本').onTap, isNull);
+    expect(_shareOption(tester, '图片').onTap, isNotNull);
   });
 
   testWidgets('分享截图的用户消息隐藏来源标记，坏图显示说明并保留文字', (tester) async {
@@ -1843,12 +1930,104 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('分享'), findsOneWidget);
     expect(find.text('分享文本'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+    final question = tester.getRect(find.text('午饭花了多少'));
+    final option = tester.getRect(find.text('分享'));
+    expect(option.bottom, lessThan(question.top));
+    expect(question.top - option.bottom, lessThan(95));
+    await tester.tapAt(const Offset(10, 90));
+    await tester.pumpAndSettle();
+    expect(find.text('分享'), findsNothing);
+    await tester.longPress(find.text('午饭花了多少'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('复制'));
     await tester.pumpAndSettle();
     expect(copied, '午饭花了多少');
     expect(find.text('已复制'), findsOneWidget);
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('分享时新完成的回答允许手动勾选，不自动加入分享', (tester) async {
+    await _cacheAvatars(tester);
+    final provider = _ControlledProvider();
+    final chat = UseChatController(provider: provider);
+    addTearDown(chat.dispose);
+    await tester.pumpWidget(_chatHost(chat));
+    unawaited(chat.sendText('有几笔？'));
+    await tester.pump();
+    provider.events.add(
+      const MessageStarted(messageId: 'reply', role: AiRole.assistant),
+    );
+    provider.events.add(const TextDelta(messageId: 'reply', delta: '一共三笔。'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.longPress(find.text('有几笔？'));
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.tap(find.text('分享'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('已选 1'), findsOneWidget);
+    final answer = find.text('一共三笔。');
+    await tester.tapAt(tester.getCenter(answer));
+    await tester.pump();
+    expect(find.text('已选 1'), findsOneWidget);
+    provider.events.add(
+      const MessageFinished(messageId: 'reply', reason: FinishReason.stop),
+    );
+    unawaited(provider.events.close());
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(answer));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2'), findsOneWidget);
+  });
+
+  testWidgets('翻阅长会话时长按旧问题，开始和取消多选都能看到原消息', (tester) async {
+    await _cacheAvatars(tester);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final chat = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'long-history',
+        messages: [
+          for (var i = 0; i < 36; i++) ...[
+            AiMessage.text(id: 'u$i', role: AiRole.user, text: '问题$i'),
+            AiMessage.text(
+              id: 'a$i',
+              role: AiRole.assistant,
+              text: '本周餐饮支出为 300 元。',
+            ),
+          ],
+        ],
+      ),
+    );
+    addTearDown(chat.dispose);
+    await tester.pumpWidget(
+      _host(Scaffold(body: AiChatPane(controller: chat))),
+    );
+    await tester.pumpAndSettle();
+    final question = find.text('问题8');
+    await tester.scrollUntilVisible(
+      question,
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(tester.element(question), alignment: .5);
+    await tester.pumpAndSettle();
+    final y = tester.getCenter(question).dy;
+    await tester.longPress(question);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('复制')).dy, greaterThan(y));
+    await tester.tap(find.text('分享'));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(question).dy, closeTo(y, 60));
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(question).dy, closeTo(y, 60));
   });
 
   testWidgets('从回复分享默认选中整轮，能跨轮调整并保留草稿和选择', (tester) async {
@@ -1898,44 +2077,50 @@ void main() {
     await tester.enterText(find.byType(TextField), '没写完的草稿');
     await tester.pumpAndSettle();
     expect(find.byTooltip('分享'), findsNWidgets(2));
+    final transcript = find.byType(ListView);
+    final original = tester.element(transcript);
+    await tester.longPress(find.text('交通最多。'));
+    await tester.pumpAndSettle();
+    expect(find.text('分享'), findsNothing);
+    expect(find.text('复制'), findsNothing);
     await tester.tap(find.byTooltip('分享').first);
     await tester.pumpAndSettle();
-    expect(find.text('选择消息'), findsOneWidget);
-    expect(find.text('已选 2 条消息'), findsOneWidget);
-    await tester.tap(find.text('上个月呢'));
+    expect(tester.element(transcript), same(original));
+    expect(find.text('选择对话'), findsOneWidget);
+    expect(find.text('已选 2'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byTooltip('分享'), findsNothing);
+    expect(find.byTooltip('复制'), findsNothing);
+    await tester.tapAt(tester.getCenter(find.text('上个月呢')));
     await tester.pumpAndSettle();
-    expect(find.text('已选 3 条消息'), findsOneWidget);
-    await tester.tap(find.text('这个月呢'));
+    expect(find.text('已选 3'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(find.text('这个月呢')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('预览长图'));
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    String? shared;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      shared = call.arguments['text'] as String;
+      return 'test';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.tap(find.text('文本'));
     await tester.pumpAndSettle();
-    expect(find.text('分享预览'), findsOneWidget);
-    expect(find.text('上个月呢'), findsOneWidget);
-    expect(find.text('交通最多。'), findsNothing);
-    expect(find.text('这个月呢'), findsNothing);
-    expect(find.text('餐饮最多。'), findsOneWidget);
-    expect(find.text('账单已不可用'), findsOneWidget);
-    expect(find.text('保存图片'), findsOneWidget);
-    expect(find.text('分享图片'), findsOneWidget);
-    expect(find.text('复制文本'), findsOneWidget);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('已选 2 条消息'), findsOneWidget);
-    await tester.tap(find.text('全选'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选 4 条消息'), findsOneWidget);
-    await tester.tap(find.text('取消全选'));
-    await tester.pumpAndSettle();
-    expect(find.text('已选 0 条消息'), findsOneWidget);
-    await tester.tap(find.text('预览长图'));
-    await tester.pumpAndSettle();
+    expect(shared, '我\n上个月呢\n\n芝麻\n餐饮最多。\n账单已不可用');
     expect(find.text('分享预览'), findsNothing);
+    expect(find.text('已选 2'), findsOneWidget);
+    await tester.tapAt(tester.getCenter(find.text('上个月呢')));
+    await tester.tapAt(tester.getCenter(find.text('餐饮最多。')));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 0'), findsOneWidget);
+    expect(_shareOption(tester, '文本').onTap, isNull);
+    expect(_shareOption(tester, '图片').onTap, isNull);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text('没写完的草稿'), findsOneWidget);
   });
 
-  testWidgets('分享保留聊天显示的金额和回执，保存与系统分享使用同一张长图', (tester) async {
+  testWidgets('文本和长图直接分享聊天显示的金额和回执，排除思考和隐藏数据', (tester) async {
     SharedPreferences.setMockInitialValues({});
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -2001,36 +2186,24 @@ void main() {
     );
     addTearDown(chat.dispose);
     final messenger = tester.binding.defaultBinaryMessenger;
-    const saveChannel = MethodChannel('com.ligy.ligy_tally/image_shares');
     const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
     const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
-    Uint8List? saved;
     Uint8List? shared;
-    String? copied;
+    String? text;
     messenger.setMockMethodCallHandler(pathChannel, (call) async => root.path);
-    messenger.setMockMethodCallHandler(saveChannel, (call) async {
-      expect(call.method, 'save');
-      saved = call.arguments['bytes'] as Uint8List;
-      return true;
-    });
     messenger.setMockMethodCallHandler(shareChannel, (call) async {
-      expect(call.arguments['mimeTypes'], ['image/png']);
-      shared = File(call.arguments['paths'].single as String).readAsBytesSync();
+      if (call.arguments['text'] != null) {
+        text = call.arguments['text'] as String;
+      } else {
+        expect(call.arguments['mimeTypes'], ['image/png']);
+        shared = File(
+          call.arguments['paths'].single as String,
+        ).readAsBytesSync();
+      }
       return 'test';
     });
-    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-      if (call.method == 'Clipboard.setData') {
-        copied = call.arguments['text'] as String;
-      }
-      return null;
-    });
     addTearDown(() {
-      for (final channel in [
-        saveChannel,
-        shareChannel,
-        pathChannel,
-        SystemChannels.platform,
-      ]) {
+      for (final channel in [shareChannel, pathChannel]) {
         messenger.setMockMethodCallHandler(channel, null);
       }
     });
@@ -2049,73 +2222,137 @@ void main() {
     final reads = db.reads;
     await tester.tap(find.byTooltip('分享'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('预览长图'));
-    await tester.pumpAndSettle();
     expect(db.reads, reads);
-    expect(find.text('已记入 1 笔'), findsOneWidget);
     expect(find.textContaining('28.00'), findsOneWidget);
     expect(find.textContaining('89.00'), findsNothing);
-    expect(find.textContaining('不应分享思考'), findsNothing);
-    await tester.tap(find.text('复制文本'));
+    await tester.tap(find.text('文本'));
     await tester.pumpAndSettle();
-    expect(copied, contains('我\n帮我记一下\n\n芝麻\n已记入 1 笔'));
-    expect(copied, contains('28.00'));
-    expect(copied, contains('午饭'));
-    expect(copied, isNot(contains('private-id')));
-    expect(copied, isNot(contains('不应分享思考')));
-    expect(copied, isNot(contains('修改后的备注')));
-    final size = tester.getSize(find.byType(AiSharePoster));
+    expect(text, contains('我\n帮我记一下\n\n芝麻\n已记入 1 笔'));
+    expect(text, contains('28.00'));
+    expect(text, contains('午饭'));
+    expect(text, isNot(contains('private-id')));
+    expect(text, isNot(contains('不应分享思考')));
+    expect(text, isNot(contains('修改后的备注')));
+    await tester.tap(find.text('图片'));
+    await tester.pump();
+    final poster = find.byType(AiSharePoster);
+    final size = tester.getSize(poster);
     expect(size.height, greaterThan(844));
-    await tester.tap(find.text('保存图片'));
-    await _waitForExport(tester, () => saved != null);
-    expect(saved!.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
     expect(
-      ByteData.sublistView(saved!).getUint32(20),
+      find.descendant(of: poster, matching: find.text('已记入 1 笔')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: poster, matching: find.textContaining('28.00')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: poster, matching: find.textContaining('不应分享思考')),
+      findsNothing,
+    );
+    await _waitForExport(tester, () => shared != null);
+    expect(shared!.take(8), [137, 80, 78, 71, 13, 10, 26, 10]);
+    expect(
+      ByteData.sublistView(shared!).getUint32(20),
       (size.height * 3).ceil(),
     );
-    await tester.dragFrom(const Offset(185, 508), const Offset(0, -260));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('分享图片'));
-    await _waitForExport(tester, () => shared != null);
-    expect(shared, orderedEquals(saved!));
     expect(db.reads, reads);
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
+    expect(poster, findsNothing);
+    expect(find.text('选择对话'), findsOneWidget);
   });
 
-  testWidgets('未缓存的账单等查询完成再开放预览操作', (tester) async {
+  testWidgets('分享准备中取消勾选，旧账单加载完也不再唤起分享', (tester) async {
     await _cacheAvatars(tester);
     final db = _ShareDatabase();
     addTearDown(db.close);
     db.blocked = Completer<void>();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    var shared = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      shared = true;
+      return 'test';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final chat = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'cancel',
+        messages: [
+          AiMessage.text(id: 'user', role: AiRole.user, text: '查看午餐'),
+          AiMessage.text(
+            id: 'reply',
+            role: AiRole.assistant,
+            text: '明细如下。<bills>["private-id"]</bills>',
+          ),
+        ],
+      ),
+    );
+    addTearDown(chat.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(db)],
+        child: _chatHost(chat),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('分享'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('文本'));
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tapAt(tester.getCenter(find.text('明细如下。').first));
+    await tester.pump();
+    db.blocked!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('已选 1'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(shared, isFalse);
+  });
+
+  testWidgets('未缓存的账单等查询完成再分享，等待期间不能重复提交', (tester) async {
+    await _cacheAvatars(tester);
+    final db = _ShareDatabase();
+    addTearDown(db.close);
+    db.blocked = Completer<void>();
+    final messenger = tester.binding.defaultBinaryMessenger;
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    String? shared;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      shared = call.arguments['text'] as String;
+      return 'test';
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [databaseProvider.overrideWithValue(db)],
         child: _host(
-          AiSharePreview(
-            messages: const [
-              AiShareMessage(
-                id: 'a',
-                turnId: 'u',
-                answer: '<bills>["missing"]</bills>',
-              ),
-            ],
-            cards: {},
+          Scaffold(
+            bottomNavigationBar: AiShareBar(
+              messages: const [
+                AiShareMessage(
+                  id: 'a',
+                  turnId: 'u',
+                  answer: '<bills>["missing"]</bills>',
+                ),
+              ],
+              cards: {},
+            ),
           ),
         ),
       ),
     );
+    await tester.tap(find.text('文本'));
     await tester.pump(const Duration(milliseconds: 700));
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    InkWell action() => tester.widget<InkWell>(
-      find.ancestor(of: find.text('分享图片'), matching: find.byType(InkWell)),
-    );
-    expect(action().onTap, isNull);
+    expect(_shareOption(tester, '文本').onTap, isNull);
+    expect(_shareOption(tester, '图片').onTap, isNull);
+    expect(shared, isNull);
     db.blocked!.complete();
     await tester.pumpAndSettle();
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.text('账单已不可用'), findsOneWidget);
-    expect(action().onTap, isNotNull);
+    expect(shared, '芝麻\n账单已不可用');
+    expect(_shareOption(tester, '文本').onTap, isNotNull);
     expect(db.reads, 1);
   });
 

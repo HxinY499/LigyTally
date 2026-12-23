@@ -624,6 +624,7 @@ class AppTopBar extends StatelessWidget {
     super.key,
     required this.title,
     this.expanded = false,
+    this.showHeader = true,
     this.slivers = const [],
     this.body,
     this.actions,
@@ -636,6 +637,9 @@ class AppTopBar extends StatelessWidget {
 
   /// 固定主体所在的一级页可以用这个开关展开大标题。带返回箭头时保持紧凑。
   final bool expanded;
+
+  /// 固定主体在多选等状态下可以自行接管页头。
+  final bool showHeader;
 
   /// 页头下方的滚动内容。
   final List<Widget> slivers;
@@ -669,17 +673,18 @@ class AppTopBar extends StatelessWidget {
     if (body != null) {
       page = Column(
         children: [
-          _FixedHeader(
-            title: title,
-            expanded: expanded && !showBack,
-            actions: actions,
-            showBack: showBack,
-            // 刻意把**没解析过**的值传下去：页头要能分清「调用方没指定」和
-            // 「调用方指定了透明」——前者在壁纸模式下需要自带一层蒙版，
-            // 后者（记一笔页）绝不能被糊住。解析成 canvas 再传，这两种就
-            // 变成同一个透明色，分不出来了。
-            background: backgroundColor,
-          ),
+          if (showHeader)
+            _FixedHeader(
+              title: title,
+              expanded: expanded && !showBack,
+              actions: actions,
+              showBack: showBack,
+              // 刻意把**没解析过**的值传下去：页头要能分清「调用方没指定」和
+              // 「调用方指定了透明」——前者在壁纸模式下需要自带一层蒙版，
+              // 后者（记一笔页）绝不能被糊住。解析成 canvas 再传，这两种就
+              // 变成同一个透明色，分不出来了。
+              background: backgroundColor,
+            ),
           Expanded(child: body!),
           ?bottom,
         ],

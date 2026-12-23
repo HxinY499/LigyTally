@@ -27,6 +27,7 @@ import 'ai_chat_images.dart';
 import 'ai_chat_pane.dart';
 import 'ai_options_sheet.dart';
 import 'ai_platform_logo.dart';
+import 'ai_reasoning_slider.dart';
 import 'ai_settings_screen.dart';
 import 'zhima.dart';
 
@@ -54,10 +55,16 @@ class AiTabNavigation {
 /// 气泡和 Markdown 来自 flutter_ai_elements。
 /// [AiChatPane] 中的记录贴着输入框，页头只按会话状态折叠。
 class AiChatScreen extends ConsumerStatefulWidget {
-  const AiChatScreen({super.key, this.entry, this.active = true});
+  const AiChatScreen({
+    super.key,
+    this.entry,
+    this.active = true,
+    this.onSelectingChanged,
+  });
 
   final AiEntry? entry;
   final bool active;
+  final ValueChanged<bool>? onSelectingChanged;
 
   @override
   ConsumerState<AiChatScreen> createState() => _AiChatScreenState();
@@ -79,6 +86,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   AiReasoningEffort _reasoning = AiReasoningEffort.fallback;
   late AiEntry? _entry = widget.entry;
   bool _firstOpen = true;
+  bool _selecting = false;
 
   @override
   void initState() {
@@ -395,17 +403,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   Future<void> _openReasoningSheet() async {
-    final picked = await showModalBottomSheet<AiReasoningEffort>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) => AiOptionsSheet<AiReasoningEffort>(
-        title: '思考强度',
-        selected: _reasoning,
-        options: [
-          for (final effort in AiReasoningEffort.values)
-            (value: effort, label: effort.label, leading: null),
-        ],
-      ),
+    final picked = await showAiReasoningSheet(
+      context,
+      value: _reasoning,
+      alwaysOn: aiModelById(_model)?.thinkingAlwaysOn ?? false,
     );
     if (picked == null || !mounted) return;
     await _applyReasoning(picked);
@@ -458,6 +459,10 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     } else {
       body = _ChatBody(
         session: _session!,
+        onSelectingChanged: (selecting) {
+          setState(() => _selecting = selecting);
+          widget.onSelectingChanged?.call(selecting);
+        },
         entry: _entry,
         model: _model,
         reasoningLabel: _reasoning.label,
@@ -470,6 +475,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     return Scaffold(
       body: AppTopBar(
         title: kAiAssistantName,
+        showHeader: !_selecting,
         expanded: _threadId == null,
         actions: actions,
         body: context.colors.hasWallpaper
@@ -530,6 +536,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 class _ChatBody extends StatelessWidget {
   const _ChatBody({
     required this.session,
+    required this.onSelectingChanged,
     required this.entry,
     required this.model,
     required this.reasoningLabel,
@@ -540,6 +547,7 @@ class _ChatBody extends StatelessWidget {
   });
 
   final AiChatSession session;
+  final ValueChanged<bool> onSelectingChanged;
   final AiEntry? entry;
   final String model;
   final String reasoningLabel;
@@ -554,6 +562,7 @@ class _ChatBody extends StatelessWidget {
       AiChatPane(
         key: ObjectKey(session.chat),
         controller: session.chat,
+        onSelectingChanged: onSelectingChanged,
         entry: entry,
         hintText: '问问收支，或记一笔…',
         onPickAttachment: onPickAttachment,

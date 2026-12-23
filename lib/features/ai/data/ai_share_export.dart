@@ -32,6 +32,12 @@ Future<bool> saveChatImage(Uint8List bytes) async {
   return true;
 }
 
+Future<void> shareChatText(String text, Rect origin) async {
+  await SharePlus.instance.share(
+    ShareParams(text: text, sharePositionOrigin: origin),
+  );
+}
+
 Future<void> shareChatImage(Uint8List bytes, Rect origin) async {
   final cache = await getTemporaryDirectory();
   final file = File(p.join(cache.path, _fileName()));

@@ -23,7 +23,7 @@ AiCardKey cardKey(String messageId, int index, AiAnswerBlock block) => (
 typedef AiShareCards = Map<AiCardKey, AiCardSnapshot>;
 
 /// 聊天中的卡片会随查询更新，分享时先复制该表。未滚动到的历史消息
-/// 可能还没有加载过，预览首次加载完成后即固定，不再重新查询。
+/// 可能还没有加载过，导出首次加载完成后即固定，不再重新查询。
 class AiCardScope extends InheritedWidget {
   AiCardScope({
     required this.cards,
@@ -72,7 +72,7 @@ String shareTranscriptText(List<AiShareMessage> messages, AiShareCards cards) {
           for (final receipt in message.receipts) receipt.label,
           for (final (index, block) in blocks.indexed)
             if (block is AiAnswerTextBlock)
-              block.text
+              ?plainAnswerText(block.text)
             else
               cards[cardKey(message.id, index, block)]!.text,
         ];

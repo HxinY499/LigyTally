@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
 
-import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../settings/presentation/settings_widgets.dart';
@@ -12,6 +11,7 @@ import 'ai_assistant_mark.dart';
 import 'ai_key_sheet.dart';
 import 'ai_options_sheet.dart';
 import 'ai_platform_logo.dart';
+import 'ai_reasoning_slider.dart';
 
 class AiSettingsScreen extends ConsumerStatefulWidget {
   const AiSettingsScreen({super.key});
@@ -195,10 +195,23 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       const SectionLabel('使用偏好'),
       SettingsCard(
         children: [
-          _ReasoningControl(
-            value: settings.reasoning,
-            alwaysOn: model?.thinkingAlwaysOn ?? false,
-            onSelect: (effort) => _change((c) => c.setReasoning(effort)),
+          Column(
+            children: [
+              SettingsItem(
+                icon: FLucideIcons.brain,
+                title: '思考强度',
+                subtitle: model?.thinkingAlwaysOn == true
+                    ? '当前模型选「关」时仍按「低」处理'
+                    : '从下一轮对话开始生效',
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                child: AiReasoningSlider(
+                  value: settings.reasoning,
+                  onSelect: (effort) => _change((c) => c.setReasoning(effort)),
+                ),
+              ),
+            ],
           ),
           if (model != null)
             SettingsItem(
@@ -349,100 +362,6 @@ class _ModelHeader extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _ReasoningControl extends StatelessWidget {
-  const _ReasoningControl({
-    required this.value,
-    required this.alwaysOn,
-    required this.onSelect,
-  });
-
-  final AiReasoningEffort value;
-  final bool alwaysOn;
-  final ValueChanged<AiReasoningEffort> onSelect;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    const levels = AiReasoningEffort.values;
-    final selectedColor = colors.isDark ? colors.onAction : colors.action;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsItem(
-          icon: FLucideIcons.brain,
-          title: '思考强度',
-          subtitle: alwaysOn ? '当前模型选「关」时仍按「低」处理' : '从下一轮对话开始生效',
-        ),
-        Container(
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: colors.fill,
-            borderRadius: context.radii.blockAll,
-          ),
-          child: Stack(
-            children: [
-              Positioned.fill(
-                child: AnimatedAlign(
-                  duration: context.motion(const Duration(milliseconds: 160)),
-                  curve: Curves.easeOutCubic,
-                  alignment: Alignment(
-                    -1 + 2 * value.index / (levels.length - 1),
-                    0,
-                  ),
-                  child: FractionallySizedBox(
-                    widthFactor: 1 / levels.length,
-                    heightFactor: 1,
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: colors.isDark ? colors.action : colors.surface,
-                        borderRadius: context.radii.chipAll,
-                        boxShadow: colors.shadowCard,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-              Row(
-                children: [
-                  for (final effort in levels)
-                    Expanded(
-                      child: Semantics(
-                        selected: effort == value,
-                        button: true,
-                        child: InkWell(
-                          borderRadius: context.radii.chipAll,
-                          onTap: () => onSelect(effort),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 10),
-                            child: Text(
-                              effort.label,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 14,
-                                height: 1.25,
-                                color: effort == value
-                                    ? selectedColor
-                                    : colors.muted,
-                                fontWeight: effort == value
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

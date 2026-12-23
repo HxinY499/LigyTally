@@ -121,7 +121,7 @@ void main() {
     ).messages.first;
     expect(saved.text, isNot(contains(id)));
     expect(AiEntry.forRequest(saved).text, contains(id));
-    expect(provider.firstRequest!.messages.last.text, contains(id));
+    expect(provider.firstRequest.messages.last.text, contains(id));
   });
 
   test('真实会话的批量工具通过结构校验并只执行勾选项', () async {
@@ -182,8 +182,14 @@ void main() {
     ]);
     await entry.send(session.chat);
     expect(count, 1);
+    expect(provider.requests, hasLength(2));
+    final prompt = provider.firstRequest.messages.first.text;
+    expect(prompt, contains('本轮是系统分享的截图'));
+    expect(prompt, contains('只允许用 save_transactions'));
+    expect(prompt, isNot(contains('search_transactions')));
+    expect(provider.requests.last.messages.first.text, prompt);
     expect(
-      provider.firstRequest!.messages.last.parts.whereType<FilePart>(),
+      provider.firstRequest.messages.last.parts.whereType<FilePart>(),
       hasLength(1),
     );
     expect(await database.transactionsIn(), isEmpty);
@@ -201,13 +207,43 @@ void main() {
     expect(count, 1);
     expect(await database.transactionsIn(), hasLength(1));
   });
+
+  test('分享截图只限制本轮，换模型时仅调整请求中的图片和看图说明', () async {
+    final provider = _Reply();
+    session.chat.setProvider(provider);
+    final image = FilePart(
+      mediaType: 'image/jpeg',
+      bytes: Uint8List.fromList([1, 2, 3]),
+    );
+    await AiEntry.shared([image]).send(session.chat);
+    expect(provider.firstRequest.messages.first.text, contains('本轮是系统分享的截图'));
+
+    session.useModel('deepseek-v4-pro', apiKey: 'mock');
+    await session.chat.sendText('昨天花了多少？');
+    final textRequest = provider.requests.last.messages;
+    expect(textRequest.first.text, contains('当前模型无法看图'));
+    expect(textRequest.first.text, isNot(contains('本轮是系统分享的截图')));
+    expect(textRequest.first.text, contains('search_transactions'));
+    expect(textRequest[1].parts.whereType<FilePart>(), isEmpty);
+    expect(textRequest[1].text, contains('图片未发送'));
+    expect(session.chat.messages.first.parts, contains(image));
+
+    session.useModel('deepseek-flash', apiKey: 'mock');
+    await session.chat.sendText('刚刚的图片写了什么？');
+    final visionRequest = provider.requests.last.messages;
+    expect(visionRequest.first.text, contains('当前模型可以看图'));
+    expect(visionRequest.first.text, isNot(contains('本轮是系统分享的截图')));
+    expect(visionRequest[1].parts, contains(image));
+    expect(visionRequest[1].text, isNot(contains('图片未发送')));
+  });
 }
 
 class _Reply implements LlmProvider {
   _Reply({this.tool, this.args = const {}});
   final String? tool;
   final Map<String, Object?> args;
-  AiConversation? firstRequest;
+  final requests = <AiConversation>[];
+  AiConversation get firstRequest => requests.first;
   int index = 0;
   @override
   Stream<AiStreamEvent> send(
@@ -215,7 +251,7 @@ class _Reply implements LlmProvider {
     List<ToolDefinition>? tools,
     AiRequestOptions? options,
   }) async* {
-    firstRequest ??= conversation;
+    requests.add(conversation);
     final id = 'reply-${conversation.messages.length}-${++index}';
     yield MessageStarted(messageId: id, role: AiRole.assistant);
     if (index == 1 && tool != null) {

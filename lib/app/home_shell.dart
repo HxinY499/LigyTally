@@ -46,13 +46,17 @@ class _HomeShellState extends ConsumerState<HomeShell>
   final PageController _controller = PageController();
   int _index = 0;
   AiEntry? _entry;
+  bool _aiSelecting = false;
   late final AiTabNavigation _navigation;
 
   void _openAi(AiEntry entry) {
     // 只处理明确的外部入口。普通切页保留会话和未发出的草稿。
     final home = ModalRoute.of(context);
     Navigator.of(context).popUntil((route) => route == home);
-    setState(() => _entry = entry);
+    setState(() {
+      _entry = entry;
+      _aiSelecting = false;
+    });
     _jumpTo(_tabAi);
   }
 
@@ -196,6 +200,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
   Widget build(BuildContext context) {
     final floating = ref.watch(navBarStyleProvider) == NavBarStyle.floating;
     final selecting = ref.watch(ledgerSelectingProvider);
+    final aiSelecting = _aiSelecting;
     final pages = PageView(
       controller: _controller,
       onPageChanged: (value) {
@@ -203,7 +208,9 @@ class _HomeShellState extends ConsumerState<HomeShell>
         FocusManager.instance.primaryFocus?.unfocus();
         setState(() => _index = value);
       },
-      physics: const ClampingScrollPhysics(),
+      physics: aiSelecting
+          ? const NeverScrollableScrollPhysics()
+          : const ClampingScrollPhysics(),
       children: [
         _KeptTab(child: LedgerScreen(active: _index == _tabLedger)),
         const _KeptTab(child: StatisticsScreen()),
@@ -212,6 +219,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
             key: ObjectKey(_entry),
             entry: _entry,
             active: _index == _tabAi,
+            onSelectingChanged: (value) => setState(() => _aiSelecting = value),
           ),
         ),
         SettingsScreen(active: _index == _tabSettings),
@@ -220,7 +228,8 @@ class _HomeShellState extends ConsumerState<HomeShell>
     return PopScope(
       canPop: _index != _tabAi,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _index == _tabAi) _jumpTo(_tabLedger);
+        // 多选时由聊天页处理返回键，留在当前对话。
+        if (!didPop && _index == _tabAi && !aiSelecting) _jumpTo(_tabLedger);
       },
       child: Scaffold(
         // 两种底栏都要透出背后的滚动内容。Scaffold 把底栏实际高度（含
@@ -246,11 +255,13 @@ class _HomeShellState extends ConsumerState<HomeShell>
                 )
               : const SizedBox.shrink(key: ValueKey('none')),
         ),
-        bottomNavigationBar: _BottomNavBar(
-          index: _index,
-          onChange: _jumpTo,
-          floating: floating,
-        ),
+        bottomNavigationBar: aiSelecting
+            ? null
+            : _BottomNavBar(
+                index: _index,
+                onChange: _jumpTo,
+                floating: floating,
+              ),
       ),
     );
   }
