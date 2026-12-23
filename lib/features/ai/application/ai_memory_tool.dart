@@ -2,6 +2,7 @@ import 'package:flutter_ai_tools/flutter_ai_tools.dart';
 
 import '../data/ai_memory_store.dart';
 import 'ai_memory.dart';
+import 'ai_tool_schema.dart';
 
 /// 主对话择时调用。说明放在 description，不写进会变动的系统提示词。
 ToolSpec memoryUpdateTool(AiMemoryStore store) {
@@ -13,8 +14,7 @@ ToolSpec memoryUpdateTool(AiMemoryStore store) {
         '一次性要求不要调用，例如「这次」「今天」「刚才」「先查一下」。'
         '不要从单笔账单推测喜好。不要写入金额、日期、账单 id。'
         'ops 只提交要改的行：add 新增一句；replace 用 id 覆盖已有行；delete 删除一行。'
-        '同一件事用 replace，不要再 add。没出现在 ops 里的行保持原样。'
-        '每次调用都必须带 desc：给用户看的一句简短中文，不要写工具名。',
+        '同一件事用 replace，不要再 add。没出现在 ops 里的行保持原样。',
     parametersSchema: const {
       'type': 'object',
       'properties': {
@@ -42,11 +42,7 @@ ToolSpec memoryUpdateTool(AiMemoryStore store) {
             'additionalProperties': false,
           },
         },
-        'desc': {
-          'type': 'string',
-          'maxLength': 40,
-          'description': '给用户看的一句话，说明这次在记什么。简短中文，不要写工具名。',
-        },
+        'desc': toolDescSchema,
       },
       'required': ['ops', 'desc'],
       'additionalProperties': false,

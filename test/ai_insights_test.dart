@@ -155,6 +155,46 @@ void main() {
     },
   );
 
+  test('请求通过工具定义提供操作说明和参数约束，系统提示只保留协作规则', () async {
+    final provider = _Reply();
+    session.chat.setProvider(provider);
+    await session.chat.sendText('帮我核对账单');
+    final prompt = provider.firstRequest.messages.first.text;
+    expect(prompt, contains('search_transactions'));
+    expect(prompt, contains('ask_user_question'));
+    expect(prompt, isNot(contains('nextOffset')));
+    expect(prompt, isNot(contains('multiSelect')));
+    final definitions = {
+      for (final tool in provider.definitions) tool.name: tool,
+    };
+    expect(
+      definitions.keys,
+      containsAll([
+        'save_transactions',
+        'search_transactions',
+        'update_memory',
+        askUserQuestion,
+      ]),
+    );
+    for (final tool in definitions.values) {
+      final schema = tool.parametersSchema;
+      expect(schema['required'], contains('desc'), reason: tool.name);
+      expect(
+        (schema['properties'] as Map)['desc'],
+        containsPair('maxLength', 40),
+      );
+      expect(tool.description, isNotEmpty);
+      expect(tool.description, isNot(contains('每次调用都必须带 desc')));
+      expect(prompt, isNot(contains(tool.description)));
+    }
+    expect(
+      definitions['search_transactions']!.description,
+      contains('nextOffset'),
+    );
+    final save = definitions['save_transactions']!.parametersSchema;
+    expect((save['properties'] as Map)['items'], containsPair('maxItems', 20));
+  });
+
   test('提问暂停调用，提交后同轮带答案继续', () async {
     final provider = questionProvider();
     final request = await ask(provider);
@@ -317,6 +357,7 @@ class _Reply implements LlmProvider {
   _Reply({this.tool, this.args = const {}});
   final String? tool;
   final Map<String, Object?> args;
+  List<ToolDefinition> definitions = const [];
   final requests = <AiConversation>[];
   AiConversation get firstRequest => requests.first;
   int index = 0;
@@ -326,6 +367,7 @@ class _Reply implements LlmProvider {
     List<ToolDefinition>? tools,
     AiRequestOptions? options,
   }) async* {
+    definitions = tools ?? const [];
     requests.add(conversation);
     final id = 'reply-${conversation.messages.length}-${++index}';
     yield MessageStarted(messageId: id, role: AiRole.assistant);

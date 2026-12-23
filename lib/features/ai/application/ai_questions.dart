@@ -2,19 +2,20 @@ import 'dart:async';
 
 import 'package:flutter_ai_tools/flutter_ai_tools.dart';
 
+import 'ai_tool_schema.dart';
+
 const askUserQuestion = 'ask_user_question';
 
 final questionTool = ToolSpec(
   name: askUserQuestion,
   description:
-      '需要用户补充关键信息时单独调用。一次提出 1～5 个相关问题，'
-      '每题可给 2～6 个简短选项，允许多选时设 multiSelect。'
-      '纯填写题省略 options。界面自动支持自填和取消，不要添加“其他”选项。'
-      '等待答案再行动，不要同时调用其他工具。不能替代写入确认。',
+      '在输入区向用户提问并等待回答。单独调用，不与其他工具并行。'
+      '选项应简短且有区别，可同时成立时设 multiSelect 为 true。'
+      '纯填写题省略 options。界面支持自填和取消，无需“其他”选项。',
   parametersSchema: const {
     'type': 'object',
     'properties': {
-      'desc': {'type': 'string', 'maxLength': 40},
+      'desc': toolDescSchema,
       'questions': {
         'type': 'array',
         'minItems': 1,

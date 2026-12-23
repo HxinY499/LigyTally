@@ -7,6 +7,7 @@ import '../../../core/utils/category_icons.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../ledger/application/ledger_service.dart';
 import 'ai_approval.dart';
+import 'ai_tool_schema.dart';
 
 /// AI 能看到的本地账目能力。
 ///
@@ -158,7 +159,7 @@ class LedgerToolService {
     name: 'compare_periods',
     description:
         '对比两个不重叠日期区间（本期 vs 对照期）的总额变化及各一级分类增减排行。'
-        '当期尚未结束时，对照期应取上一周期等长前缀以保证同口径对比。金额单位是分。',
+        '金额单位是分。',
     parametersSchema: const {
       'type': 'object',
       'properties': {
@@ -195,7 +196,7 @@ class LedgerToolService {
     name: 'search_transactions',
     description:
         '按日期范围、关键词（匹配备注/分类名/地点）、收支类型、分类、金额区间或排序方式查账单明细。'
-        '修改和删除前必须先调用本工具拿到确切 id。每页最多 50 条，合计覆盖所有匹配项。hasMore 为 true 时保持筛选、排序和 limit 不变，用 nextOffset 继续翻页。',
+        '每页最多 50 条，合计覆盖所有匹配项。hasMore 为 true 时保持筛选、排序和 limit 不变，用 nextOffset 继续翻页。',
     parametersSchema: const {
       'type': 'object',
       'properties': {
@@ -257,9 +258,9 @@ class LedgerToolService {
   static ToolSpec _saveBatchTool() => ToolSpec(
     name: 'save_transactions',
     description:
-        '新增一笔或多笔账单（1～20 笔）。记单笔传 1 项，记多笔放在同一个 items 数组一次提交。'
+        '新增账单，多笔合并提交。'
         '金额单位是分；categoryId 必须来自可用分类列表且与 kind 一致。'
-        'App 会弹出可编辑确认框由用户核对或微调，返回成功前不要声称已经记好，最终回答以返回值为准。',
+        '用户可在确认框调整或跳过部分账单。',
     parametersSchema: const {
       'type': 'object',
       'properties': {
@@ -292,7 +293,7 @@ class LedgerToolService {
               },
               'occurredAt': {
                 'type': 'string',
-                'description': '发生时刻 ISO 8601，可省略',
+                'description': '发生时刻 ISO 8601，未明确时省略',
               },
             },
             'required': ['kind', 'amountCents', 'categoryId', 'accountingDate'],
@@ -309,9 +310,9 @@ class LedgerToolService {
   static ToolSpec _updateTool() => ToolSpec(
     name: 'update_transaction',
     description:
-        '修改已存在的一笔账单。必须先用 search_transactions 拿到 id。'
+        '修改一笔已有账单。'
         '只传要改的字段，没传的保持原样；改日期传 accountingDate，改 kind 必须同时传匹配的 categoryId。'
-        '不改图片和位置。App 会弹出可编辑确认框，返回成功前不要说已改好，最终回答以返回值为准。金额单位是分。',
+        '保留图片和位置，金额单位是分。',
     parametersSchema: const {
       'type': 'object',
       'properties': {
@@ -350,9 +351,9 @@ class LedgerToolService {
   static ToolSpec _batchUpdateTool() => ToolSpec(
     name: 'update_transactions',
     description:
-        '批量修改或重新分类 1～50 笔账单。先搜索取得准确 id，每笔只传要改的字段。'
+        '批量修改或重新分类账单，每笔只传要改的字段。'
         '统一改分类时每项传 id 和目标 categoryId。改收支类型须同时传匹配的分类。金额单位分。'
-        '用户会逐笔核对、微调或取消勾选，以执行结果为准。',
+        '用户可逐笔微调或取消勾选。',
     parametersSchema: {
       'type': 'object',
       'properties': {
@@ -372,9 +373,7 @@ class LedgerToolService {
 
   static ToolSpec _deleteTool() => ToolSpec(
     name: 'delete_transactions',
-    description:
-        '按账单 id 删除，最多 20 笔。调用前必须先用 search_transactions 找到确切账单。'
-        '会先弹给用户确认，用户确认后才真正删除。',
+    description: '经用户确认后按 id 删除一笔或多笔账单。',
     parametersSchema: const {
       'type': 'object',
       'properties': {
@@ -426,7 +425,7 @@ class LedgerToolService {
         '新建一个或多个分类（最多两级，单次合计最多 20 个）。'
         '建一级分类时不传 parentId（可同时在 children 里附带其二级子分类）；'
         '在已有一级分类下建二级分类时传 parentId（此时不可带 children）。'
-        '分类名 1～12 字，同层级不可重名。App 会弹框请用户确认，返回成功前不要声称已创建。',
+        '分类名 1～12 字，同层级不可重名。',
     parametersSchema: {
       'type': 'object',
       'properties': {
@@ -493,7 +492,7 @@ class LedgerToolService {
     description:
         '修改已有分类的名称、图标或启用/停用状态（isActive）。'
         '不可更改收支类型或所属父级；停用一级分类会连带停用其子分类，启用二级分类会连带启用已停用的父分类；'
-        '收入和支出各自至少要保留一个可用的一级分类。App 会弹框请用户确认，返回成功前不要声称已修改。',
+        '收入和支出各自至少要保留一个可用的一级分类。',
     parametersSchema: {
       'type': 'object',
       'properties': {
@@ -524,7 +523,7 @@ class LedgerToolService {
     description:
         '物理删除未被任何历史账单引用的分类（一级分类会连同其二级子分类一并删除），最多 20 个。'
         '已被历史账单使用的分类不可删除，应改用 update_category 设为 isActive=false 停用；'
-        '收入和支出各自至少保留一个可用一级分类。App 会弹框请用户确认后才真正删除。',
+        '收入和支出各自至少保留一个可用一级分类。',
     parametersSchema: {
       'type': 'object',
       'properties': {
@@ -2736,9 +2735,7 @@ extension on ToolSpec {
   /// 每个工具都要求模型写一句给用户看的 desc。校验不通过会打回重写。
   ToolSpec withUserDesc() => ToolSpec(
     name: name,
-    description:
-        '$description 每次调用都必须带 desc：给用户看的一句简短中文，'
-        '说明这次在做什么，不要写工具名或参数名。',
+    description: description,
     parametersSchema: _schemaWithDesc(parametersSchema),
     execute: execute,
   );
@@ -2748,11 +2745,7 @@ Map<String, Object?> _schemaWithDesc(Map<String, Object?> schema) {
   final properties = Map<String, Object?>.from(
     (schema['properties'] as Map?)?.cast<String, Object?>() ?? const {},
   );
-  properties['desc'] = const {
-    'type': 'string',
-    'maxLength': 40,
-    'description': '给用户看的一句话，说明这次调用在做什么。简短中文，不要写工具名。',
-  };
+  properties['desc'] = toolDescSchema;
   final required = <Object?>[...((schema['required'] as List?) ?? const [])];
   if (!required.contains('desc')) required.add('desc');
   return {...schema, 'properties': properties, 'required': required};
