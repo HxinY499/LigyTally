@@ -7,6 +7,100 @@ import '../application/ai_questions.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_downward_reveal.dart';
 
+/// 一段深度思考：和工具行同一套折叠样式。点开才看完整思考内容。
+class AiReasoningRow extends StatefulWidget {
+  const AiReasoningRow({super.key, required this.text, this.live = false});
+
+  final String text;
+  final bool live;
+
+  @override
+  State<AiReasoningRow> createState() => _AiReasoningRowState();
+}
+
+class _AiReasoningRowState extends State<AiReasoningRow> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final live = widget.live;
+    final label = live ? '思考中' : '已思考';
+    final color = live ? colors.primary : colors.muted;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          button: true,
+          expanded: _open,
+          label: label,
+          child: InkWell(
+            onTap: () => setState(() => _open = !_open),
+            borderRadius: context.radii.chipAll,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+              child: Row(
+                children: [
+                  Icon(FLucideIcons.brain, size: 15, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.35,
+                        color: colors.ink.withValues(alpha: 0.82),
+                      ),
+                    ),
+                  ),
+                  if (live) ...[
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.6,
+                        color: colors.primary,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 8),
+                  Icon(
+                    _open ? FLucideIcons.chevronUp : FLucideIcons.chevronDown,
+                    size: 15,
+                    color: colors.muted,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        AiDownwardReveal(
+          open: _open,
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4, bottom: 6),
+            child: AiDetailFrame(
+              maxHeight: 180,
+              reverse: live,
+              child: Text(
+                widget.text.trim(),
+                style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: colors.ink.withValues(alpha: 0.72),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 /// 一次工具调用：分类图标 + 一句说明。点开才看参数和结果，外面不套方框。
 class AiToolRow extends StatefulWidget {
   const AiToolRow({

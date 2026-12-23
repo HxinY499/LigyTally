@@ -27,6 +27,7 @@ import 'package:ligy_tally/features/ai/presentation/ai_category_confirm_content.
 import 'package:ligy_tally/features/ai/presentation/ai_chat_images.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_arrival.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_tool_row.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_turn_label.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_share_bar.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_screen.dart';
@@ -120,6 +121,12 @@ Widget _chatHost(UseChatController controller) {
       ),
     ),
   );
+}
+
+Future<void> _pumpReveal(WidgetTester tester) async {
+  await tester.pump();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
 }
 
 Future<List<FilePart>> _chatPhotos(
@@ -1481,7 +1488,7 @@ void main() {
     expect(find.text('删除 1'), findsOneWidget);
   });
 
-  testWidgets('生成中显示思考，完成后即使只有一段也自动折叠，点一次可回看', (tester) async {
+  testWidgets('生成中过程默认收起，手动展开后完成时保持打开', (tester) async {
     final provider = _ControlledProvider();
     final controller = UseChatController(provider: provider);
     addTearDown(controller.dispose);
@@ -1494,7 +1501,22 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 250));
     expect(find.text('思考中'), findsOneWidget);
+    expect(find.text('先核对日期'), findsNothing);
+
+    await tester.tap(find.text('思考中'));
+    await _pumpReveal(tester);
+    expect(find.text('思考中'), findsNWidgets(2));
+    expect(find.text('先核对日期'), findsNothing);
+    await tester.tap(find.byType(AiReasoningRow));
+    await _pumpReveal(tester);
     expect(find.text('先核对日期'), findsOneWidget);
+
+    provider.events.add(
+      const ReasoningDelta(messageId: 'reply', delta: '，再看星期'),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('先核对日期，再看星期'), findsOneWidget);
 
     provider.events
       ..add(const TextDelta(messageId: 'reply', delta: '今天是周一。'))
@@ -1503,14 +1525,22 @@ void main() {
       );
     await provider.events.close();
     await tester.pumpAndSettle();
-    expect(find.text('先核对日期'), findsNothing);
+    expect(find.text('先核对日期，再看星期'), findsOneWidget);
     expect(find.text('今天是周一。'), findsOneWidget);
     await tester.tap(find.text('思考过程'));
     await tester.pumpAndSettle();
-    expect(find.text('先核对日期'), findsOneWidget);
+    expect(find.text('先核对日期，再看星期'), findsNothing);
+    expect(find.text('已思考'), findsNothing);
     await tester.tap(find.text('思考过程'));
     await tester.pumpAndSettle();
-    expect(find.text('先核对日期'), findsNothing);
+    expect(find.text('已思考'), findsOneWidget);
+    expect(find.text('先核对日期，再看星期'), findsNothing);
+    await tester.tap(find.byType(AiReasoningRow));
+    await tester.pumpAndSettle();
+    expect(find.text('先核对日期，再看星期'), findsOneWidget);
+    await tester.tap(find.text('思考过程'));
+    await tester.pumpAndSettle();
+    expect(find.text('先核对日期，再看星期'), findsNothing);
     expect(find.text('今天是周一。'), findsOneWidget);
   });
 
@@ -1653,14 +1683,130 @@ void main() {
 
     await tester.tap(process);
     await tester.pumpAndSettle();
-    expect(find.textContaining('先对一下'), findsOneWidget);
+    expect(find.text('已思考'), findsOneWidget);
+    expect(find.textContaining('先对一下'), findsNothing);
     expect(find.text('查询这个月的收支'), findsOneWidget);
     expect(find.text('get_cashflow_summary'), findsNothing);
+
+    await tester.tap(find.byType(AiReasoningRow));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('先对一下'), findsOneWidget);
 
     await tester.tap(find.text('查询这个月的收支'));
     await tester.pumpAndSettle();
     expect(find.text('get_cashflow_summary'), findsOneWidget);
     expect(find.textContaining('expenseCents'), findsOneWidget);
+  });
+
+  testWidgets('处理中外层过程默认收起，展开后思考和工具仍各自收起', (tester) async {
+    final provider = _ControlledProvider();
+    final controller = UseChatController(provider: provider);
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    unawaited(controller.sendText('这个月花了多少'));
+    await tester.pump();
+    provider.events
+      ..add(const MessageStarted(messageId: 'reply', role: AiRole.assistant))
+      ..add(const ReasoningDelta(messageId: 'reply', delta: '先核对这个月范围'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('思考中'), findsOneWidget);
+    expect(find.text('先核对这个月范围'), findsNothing);
+    expect(find.text('已思考'), findsNothing);
+
+    provider.events.add(
+      const ToolCallStarted(
+        messageId: 'reply',
+        toolCallId: 'c1',
+        toolName: 'get_cashflow_summary',
+      ),
+    );
+    provider.events.add(
+      const ToolCallDelta(
+        toolCallId: 'c1',
+        argumentsDelta: '{"desc":"查询这个月的收支"}',
+      ),
+    );
+    provider.events.add(const ToolCallReady(toolCallId: 'c1'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.text('查询这个月的收支'), findsOneWidget);
+    expect(find.text('先核对这个月范围'), findsNothing);
+    expect(find.text('思考中'), findsNothing);
+
+    await tester.tap(find.text('查询这个月的收支'));
+    await _pumpReveal(tester);
+    expect(find.text('已思考'), findsOneWidget);
+    expect(find.text('先核对这个月范围'), findsNothing);
+    expect(find.text('get_cashflow_summary'), findsNothing);
+
+    await tester.tap(find.byType(AiReasoningRow));
+    await _pumpReveal(tester);
+    expect(find.text('先核对这个月范围'), findsOneWidget);
+    await tester.tap(find.byType(AiToolRow));
+    await _pumpReveal(tester);
+    expect(find.text('get_cashflow_summary'), findsOneWidget);
+
+    await provider.events.close();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('多选时收起已展开的过程，取消后仍保持收起', (tester) async {
+    final controller = UseChatController(
+      provider: _ScriptProvider(),
+      initial: AiConversation(
+        id: 'select-process',
+        messages: [
+          AiMessage.text(id: 'u', role: AiRole.user, text: '这个月花了多少'),
+          AiMessage(
+            id: 'a',
+            role: AiRole.assistant,
+            parts: [
+              const ReasoningPart('先对一下这个月的范围'),
+              const ToolCallPart(
+                toolCallId: 'c1',
+                toolName: 'get_cashflow_summary',
+                args: {'desc': '查询这个月的收支'},
+                state: ToolCallState.outputAvailable,
+              ),
+              const TextPart('本月支出不多。'),
+            ],
+          ),
+          const AiMessage(
+            id: 'tool',
+            role: AiRole.tool,
+            parts: [
+              ToolResultPart(toolCallId: 'c1', result: {'expenseCents': 10000}),
+            ],
+          ),
+        ],
+      ),
+    );
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_chatHost(controller));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('查询过程'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(AiReasoningRow));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('先对一下'), findsOneWidget);
+    expect(find.text('查询这个月的收支'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('分享'));
+    await tester.pumpAndSettle();
+    expect(find.text('选择对话'), findsOneWidget);
+    expect(find.text('查询过程'), findsNothing);
+    expect(find.text('已思考'), findsNothing);
+    expect(find.textContaining('先对一下'), findsNothing);
+    expect(find.text('查询这个月的收支'), findsNothing);
+    expect(find.textContaining('本月支出不多'), findsOneWidget);
+
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('查询过程'), findsOneWidget);
+    expect(find.textContaining('先对一下'), findsNothing);
+    expect(find.text('查询这个月的收支'), findsNothing);
   });
 
   testWidgets('正文中包含 <chart> 标记时实时查库渲染内嵌图表卡', (tester) async {
