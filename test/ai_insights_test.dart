@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -11,6 +12,7 @@ import 'package:ligy_tally/features/ai/application/ai_approval.dart';
 import 'package:ligy_tally/features/ai/application/ai_chat_session.dart';
 import 'package:ligy_tally/features/ai/application/ai_entry.dart';
 import 'package:ligy_tally/features/ai/application/ai_insights.dart';
+import 'package:ligy_tally/features/ai/application/ai_questions.dart';
 import 'package:ligy_tally/features/ai/application/ai_settings.dart';
 import 'package:ligy_tally/features/ledger/application/ledger_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -122,6 +124,79 @@ void main() {
     expect(saved.text, isNot(contains(id)));
     expect(AiEntry.forRequest(saved).text, contains(id));
     expect(provider.firstRequest.messages.last.text, contains(id));
+  });
+
+  Future<AiQuestionRequest> ask(_Reply provider) async {
+    session.chat.setProvider(provider);
+    final ready = Completer<AiQuestionRequest>();
+    void onChange() {
+      final request = session.questions.value;
+      if (request != null) ready.complete(request);
+    }
+
+    session.questions.addListener(onChange);
+    unawaited(session.chat.sendText('帮我记一下'));
+    final request = await ready.future.timeout(const Duration(seconds: 3));
+    session.questions.removeListener(onChange);
+    return request;
+  }
+
+  _Reply questionProvider() => _Reply(
+    tool: askUserQuestion,
+    args: {
+      'desc': '确认用途',
+      'questions': [
+        {
+          'question': '用途？',
+          'options': ['借款', '消费'],
+        },
+        {'question': '金额？'},
+      ],
+    },
+  );
+
+  test('提问暂停调用，提交后同轮带答案继续', () async {
+    final provider = questionProvider();
+    final request = await ask(provider);
+    expect(provider.requests, hasLength(1));
+    request.submit([
+      ['消费'],
+      ['28'],
+    ]);
+    await Future<void>.delayed(Duration.zero);
+    expect(session.questions.value, isNull);
+    expect(provider.requests, hasLength(2));
+    final result = provider.requests.last.messages.last.parts
+        .whereType<ToolResultPart>()
+        .single;
+    expect(result.result, {
+      'answers': [
+        {
+          'question': '用途？',
+          'answers': ['消费'],
+        },
+        {
+          'question': '金额？',
+          'answers': ['28'],
+        },
+      ],
+    });
+  });
+
+  test('用户取消回传取消状态，停止对话直接清除问题', () async {
+    final provider = questionProvider();
+    (await ask(provider)).cancel();
+    await Future<void>.delayed(Duration.zero);
+    final result = provider.requests.last.messages.last.parts
+        .whereType<ToolResultPart>()
+        .single;
+    expect((result.result as Map)['cancelled'], true);
+    final next = questionProvider();
+    await ask(next);
+    session.chat.stop();
+    await Future<void>.delayed(Duration.zero);
+    expect(session.questions.value, isNull);
+    expect(next.requests, hasLength(1));
   });
 
   test('真实会话的批量工具通过结构校验并只执行勾选项', () async {

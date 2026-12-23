@@ -17,6 +17,7 @@ import 'package:ligy_tally/core/media/image_storage.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ai/application/ai_entry.dart';
 import 'package:ligy_tally/features/ai/application/ai_message_share.dart';
+import 'package:ligy_tally/features/ai/application/ai_questions.dart';
 import 'package:ligy_tally/features/ai/application/ai_settings.dart';
 import 'package:ligy_tally/features/ai/application/ai_turn_format.dart';
 import 'package:ligy_tally/features/ai/application/ai_approval.dart';
@@ -187,6 +188,92 @@ Future<void> _cacheAvatars(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('输入区逐题答复，返回修改，单选自填互斥，多选可追加文字', (tester) async {
+    final controller = UseChatController(provider: _ScriptProvider());
+    addTearDown(controller.dispose);
+    final pending = ValueNotifier<AiQuestionRequest?>(null);
+    addTearDown(pending.dispose);
+    await tester.pumpWidget(
+      _host(
+        Scaffold(
+          body: AiChatPane(controller: controller, questions: pending),
+        ),
+      ),
+    );
+    await tester.enterText(find.byType(TextField), '未发送草稿');
+    final request = AiQuestionRequest(const [
+      AiQuestionSpec('这笔是什么？', ['借款', '代垫'], false),
+      AiQuestionSpec('分析哪些方面？', ['餐饮', '交通'], true),
+      AiQuestionSpec('具体金额？', [], false),
+    ]);
+    pending.value = request;
+    await tester.pumpAndSettle();
+    expect(find.text('未发送草稿'), findsNothing);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '下一题'))
+          .onPressed,
+      isNull,
+    );
+    Future<void> tap(String label) async {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('借款');
+    await tap('下一题');
+    await tap('餐饮');
+    await tap('交通');
+    await tester.enterText(find.byType(TextField), '旅行');
+    await tap('上一题');
+    await tester.enterText(find.byType(TextField), '礼物');
+    await tester.pump();
+    await tap('下一题');
+    expect(find.text('旅行'), findsOneWidget);
+    await tap('下一题');
+    await tester.enterText(find.byType(TextField), '28');
+    await tester.pump();
+    await tap('提交回答');
+    expect(await request.response, [
+      ['礼物'],
+      ['餐饮', '交通', '旅行'],
+      ['28'],
+    ]);
+    pending.value = null;
+    await tester.pumpAndSettle();
+    expect(find.text('未发送草稿'), findsOneWidget);
+  });
+
+  testWidgets('小屏键盘下长选项可以滚动，提交按钮不被遮挡且可取消', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+    addTearDown(tester.view.reset);
+    final controller = UseChatController(provider: _ScriptProvider());
+    addTearDown(controller.dispose);
+    final request = AiQuestionRequest([
+      AiQuestionSpec('想看看哪些分类的详细开销？', List.generate(6, (i) => '分类 $i'), true),
+    ]);
+    final pending = ValueNotifier<AiQuestionRequest?>(request);
+    addTearDown(pending.dispose);
+    await tester.pumpWidget(
+      _host(
+        Scaffold(
+          body: AiChatPane(controller: controller, questions: pending),
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('分类 5'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分类 5'));
+    await tester.pumpAndSettle();
+    expect(tester.getBottomLeft(find.text('提交回答')).dy, lessThan(330));
+    await tester.ensureVisible(find.byTooltip('取消回答'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('取消回答'));
+    expect(await request.response, isNull);
+  });
+
   for (final reduced in [false, true]) {
     testWidgets('只有新气泡入场，等待行保留到首段文字（减少动画 $reduced）', (tester) async {
       tester.binding.platformDispatcher.accessibilityFeaturesTestValue =

@@ -562,6 +562,7 @@ class _ChatBody extends StatelessWidget {
       AiChatPane(
         key: ObjectKey(session.chat),
         controller: session.chat,
+        questions: session.questions,
         onSelectingChanged: onSelectingChanged,
         entry: entry,
         hintText: '问问收支，或记一笔…',

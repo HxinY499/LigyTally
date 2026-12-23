@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_ai_client/flutter_ai_client.dart';
 
 import '../../../core/database/app_database.dart';
@@ -7,6 +8,7 @@ import '../data/ai_memory_store.dart';
 import 'ai_approval.dart';
 import 'ai_entry.dart';
 import 'ai_memory_tool.dart';
+import 'ai_questions.dart';
 import 'ai_settings.dart';
 import 'ai_system_prompt.dart';
 import 'ai_turn_format.dart';
@@ -71,6 +73,8 @@ class AiChatSession {
   final List<DeepSeekProvider> _retiredProviders = [];
   final LedgerToolService tools;
   final ToolApprovalCoordinator approval;
+  final questions = ValueNotifier<AiQuestionRequest?>(null);
+  bool _questionsCancelled = false;
   AiSystemPrompt _systemPrompt;
   String _model;
   AiReasoningEffort _reasoning;
@@ -182,6 +186,7 @@ class AiChatSession {
       statsExcludedIds: statsExcludedIds,
     );
     toolService.registry.register(memoryUpdateTool(AiMemoryStore()));
+    toolService.registry.register(questionTool);
     return AiChatSession._(
       provider: provider,
       tools: toolService,
@@ -208,6 +213,27 @@ class AiChatSession {
     List<ToolCallPart> calls,
     AiToolCallSignal signal,
   ) async {
+    signal.throwIfCancelled();
+    if (_questionsCancelled ||
+        calls.any((c) => c.toolName == askUserQuestion)) {
+      if (!_questionsCancelled && calls.length == 1) {
+        return [await _ask(calls.single, signal)];
+      }
+      // 不允许澄清前就执行同一批里的写操作。
+      return [
+        for (final call in calls)
+          ToolResultPart(
+            toolCallId: call.toolCallId,
+            isError: true,
+            result: {
+              'ok': false,
+              'error': _questionsCancelled
+                  ? '用户已取消，停止本轮操作'
+                  : '请合并问题，单独调用 ask_user_question，其他操作均未执行',
+            },
+          ),
+      ];
+    }
     // 从系统分享进来的图片属于外部内容，本轮只能提出待确认的新增账单。
     if (_isSharedReceiptTurn(chat.messages) &&
         calls.any((c) => !_isSaveCall(c))) {
@@ -532,8 +558,49 @@ class AiChatSession {
     memory: await AiMemoryStore().read(),
   );
 
+  Future<ToolResultPart> _ask(
+    ToolCallPart call,
+    AiToolCallSignal signal,
+  ) async {
+    final List<AiQuestionSpec> items;
+    try {
+      items = AiQuestionSpec.parse(call.args['questions']);
+    } on FormatException catch (error) {
+      return ToolResultPart(
+        toolCallId: call.toolCallId,
+        isError: true,
+        result: {'ok': false, 'error': error.message},
+      );
+    }
+    final request = AiQuestionRequest(items);
+    questions.value = request;
+    try {
+      final answers = await Future.any([
+        request.response,
+        signal.whenCancelled.then<List<List<String>>?>((_) => null),
+      ]);
+      signal.throwIfCancelled();
+      _questionsCancelled = answers == null;
+      return ToolResultPart(
+        toolCallId: call.toolCallId,
+        result: answers == null
+            ? {'cancelled': true, 'message': '用户取消回答，请停止本轮操作，不要再问。'}
+            : {
+                'answers': [
+                  for (final (i, item) in items.indexed)
+                    {'question': item.text, 'answers': answers[i]},
+                ],
+              },
+      );
+    } finally {
+      if (!_closed && questions.value == request) questions.value = null;
+    }
+  }
+
   void dispose() {
     _closed = true;
+    questions.value?.cancel();
+    questions.dispose();
     chat.dispose();
     for (final retired in _retiredProviders) {
       retired.close();
@@ -542,6 +609,7 @@ class AiChatSession {
   }
 
   void _beginTiming() {
+    _questionsCancelled = false;
     _turnStartedAt = DateTime.now();
   }
 

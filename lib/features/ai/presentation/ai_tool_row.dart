@@ -3,6 +3,7 @@ import 'package:flutter_ai_client/flutter_ai_client.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../application/ai_questions.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_downward_reveal.dart';
 
@@ -38,7 +39,8 @@ class _AiToolRowState extends State<AiToolRow> {
         : running
         ? colors.primary
         : colors.muted;
-    final desc = toolCallDesc(widget.call.args);
+    final asking = widget.call.toolName == askUserQuestion;
+    final desc = asking && running ? '等待你回答' : toolCallDesc(widget.call.args);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -68,7 +70,7 @@ class _AiToolRowState extends State<AiToolRow> {
                       ),
                     ),
                   ),
-                  if (running) ...[
+                  if (running && !asking) ...[
                     const SizedBox(width: 8),
                     SizedBox(
                       width: 12,
@@ -103,6 +105,7 @@ class _AiToolRowState extends State<AiToolRow> {
   }
 
   static IconData _icon(String toolName) {
+    if (toolName == askUserQuestion) return FLucideIcons.messageCircle;
     if (toolName == 'update_memory') return FLucideIcons.brain;
     return switch (toolCategory(toolName)) {
       AiToolCategory.stats => FLucideIcons.chartColumn,
@@ -125,6 +128,37 @@ class _ToolDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    if (call.toolName == askUserQuestion && !(result?.isError ?? false)) {
+      final data = result?.result;
+      if (data case {'answers': final List rows}) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final row in rows)
+              if (row case {
+                'question': final String question,
+                'answers': final List answers,
+              })
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Text.rich(
+                    TextSpan(
+                      text: '$question\n',
+                      style: TextStyle(color: colors.muted),
+                      children: [
+                        TextSpan(
+                          text: answers.join('、'),
+                          style: TextStyle(color: colors.ink),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+          ],
+        );
+      }
+      return Text(data == null ? '请在下方回答' : '已取消回答');
+    }
     final label = TextStyle(
       fontSize: 11,
       fontWeight: FontWeight.w600,

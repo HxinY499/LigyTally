@@ -10,11 +10,13 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_entry.dart';
 import '../application/ai_message_share.dart';
+import '../application/ai_questions.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_arrival.dart';
 import 'ai_chat_scroll.dart';
 import 'ai_composer_bar.dart';
 import 'ai_message_share.dart';
+import 'ai_question_panel.dart';
 import 'ai_share_bar.dart';
 import 'ai_share_cards.dart';
 import 'ai_turn_body.dart';
@@ -48,6 +50,7 @@ class AiChatPane extends StatefulWidget {
   const AiChatPane({
     super.key,
     required this.controller,
+    this.questions,
     this.empty,
     this.entry,
     this.banner,
@@ -63,6 +66,7 @@ class AiChatPane extends StatefulWidget {
   });
 
   final UseChatController controller;
+  final ValueListenable<AiQuestionRequest?>? questions;
   final ValueChanged<bool>? onSelectingChanged;
   final Widget? empty;
   final AiEntry? entry;
@@ -232,6 +236,15 @@ class _AiChatPaneState extends State<AiChatPane> {
   }
 
   Widget _pane(BuildContext context, BoxConstraints constraints) {
+    final questions = widget.questions;
+    if (questions == null) return _layout(constraints, null);
+    return ValueListenableBuilder(
+      valueListenable: questions,
+      builder: (_, request, _) => _layout(constraints, request),
+    );
+  }
+
+  Widget _layout(BoxConstraints constraints, AiQuestionRequest? request) {
     return Column(
       children: [
         Expanded(
@@ -242,7 +255,7 @@ class _AiChatPaneState extends State<AiChatPane> {
         ),
         // 把页头、错误条和系统键盘以外的实际空间传给输入区。
         Visibility(
-          visible: !_selecting,
+          visible: !_selecting && request == null,
           maintainState: true,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: constraints.maxHeight),
@@ -261,6 +274,19 @@ class _AiChatPaneState extends State<AiChatPane> {
             ),
           ),
         ),
+        if (request != null)
+          Visibility(
+            visible: !_selecting,
+            maintainState: true,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight:
+                    constraints.maxHeight *
+                    (constraints.maxHeight < 440 ? 0.94 : 0.72),
+              ),
+              child: AiQuestionPanel(key: ObjectKey(request), request: request),
+            ),
+          ),
         if (_choices case final choices?)
           AiShareBar(
             messages: [
