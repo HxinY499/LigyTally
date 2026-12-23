@@ -149,7 +149,17 @@ void main() {
     final live = splitAssistantTurn([first], working: true);
     expect(live.answer, isNull);
     expect(live.process.last.part, isA<ToolCallPart>());
-    expect(workProcessLabel(live.process, active: true), '查询中');
+    expect(workProcessLabel(live.process, active: true), '正在调用');
+    expect(
+      workProcessLabel(
+        live.process,
+        active: true,
+        results: {
+          'c1': const ToolResultPart(toolCallId: 'c1', result: {'ok': true}),
+        },
+      ),
+      '查询中',
+    );
 
     final stopped = splitAssistantTurn([first]);
     expect(stopped.answer?.text, '我先看一下范围。');

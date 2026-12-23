@@ -19,7 +19,7 @@ import 'zhima.dart';
 
 /// 一轮助手回复。
 ///
-/// 生成时展开当前进度，结束后统一收回标题行。正文和记账回执始终可见。
+/// 过程区默认收在标题行，点开后思考和工具也各自收起。正文和记账回执始终可见。
 class AiTurnBody extends StatefulWidget {
   const AiTurnBody({
     super.key,
@@ -47,12 +47,12 @@ class AiTurnBody extends StatefulWidget {
 }
 
 class _AiTurnBodyState extends State<AiTurnBody> {
-  late bool _open = widget.working;
+  bool _open = false;
 
   @override
   void didUpdateWidget(AiTurnBody oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.working != widget.working) _open = widget.working;
+    if (widget.selecting) _open = false;
   }
 
   @override
@@ -83,6 +83,7 @@ class _AiTurnBodyState extends State<AiTurnBody> {
                   : workProcessLabel(
                       process,
                       active: working && content.answer == null,
+                      results: widget.results,
                     ),
               expanded: !widget.selecting && _open,
               onToggle: () => setState(() => _open = !_open),
@@ -165,36 +166,29 @@ class _WorkProcess extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
-      children: [for (final piece in pieces) _piece(context, piece)],
+      children: [
+        for (var i = 0; i < pieces.length; i++) _piece(context, pieces[i], i),
+      ],
     );
   }
 
-  Widget _piece(BuildContext context, TurnPiece piece) {
+  Widget _piece(BuildContext context, TurnPiece piece, int index) {
     final part = piece.part;
     if (part is ReasoningPart) {
       final live =
           working &&
           !hasAnswer &&
-          piece == pieces.last &&
+          index == pieces.length - 1 &&
           piece.message.status == AiMessageStatus.streaming;
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 6),
-        child: AiDetailFrame(
-          maxHeight: 180,
-          reverse: live,
-          child: Text(
-            part.text.trim(),
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.45,
-              color: context.colors.ink.withValues(alpha: 0.72),
-            ),
-          ),
-        ),
+      return AiReasoningRow(
+        key: ValueKey('reason-${piece.message.id}-$index'),
+        text: part.text,
+        live: live,
       );
     }
     if (part is ToolCallPart) {
       return AiToolRow(
+        key: ValueKey(part.toolCallId),
         working: working,
         call: part,
         result: results[part.toolCallId],

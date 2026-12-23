@@ -132,8 +132,22 @@ TurnContent splitAssistantTurn(List<AiMessage> turn, {bool working = false}) {
 }
 
 /// 进行中显示当前步骤，结束后概括整轮。写入、修改等操作不能统称为查询。
-String workProcessLabel(List<TurnPiece> process, {bool active = false}) {
-  if (active && process.last.part is ReasoningPart) return '思考中';
+String workProcessLabel(
+  List<TurnPiece> process, {
+  bool active = false,
+  Map<String, ToolResultPart> results = const {},
+}) {
+  if (active) {
+    for (var i = process.length - 1; i >= 0; i--) {
+      final part = process[i].part;
+      if (part is! ToolCallPart) continue;
+      final result = results[part.toolCallId];
+      final failed =
+          (result?.isError ?? false) || part.state == ToolCallState.error;
+      if (result == null && !failed) return toolCallDesc(part.args);
+    }
+    if (process.last.part is ReasoningPart) return '思考中';
+  }
   var hasQuery = false;
   var hasThought = false;
   for (final piece in process) {
