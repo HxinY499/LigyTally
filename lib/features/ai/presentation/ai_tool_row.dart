@@ -225,33 +225,14 @@ class _ToolDetails extends StatelessWidget {
     if (call.toolName == askUserQuestion && !(result?.isError ?? false)) {
       final data = result?.result;
       if (data case {'answers': final List rows}) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final row in rows)
-              if (row case {
-                'question': final String question,
-                'answers': final List answers,
-              })
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Text.rich(
-                    TextSpan(
-                      text: '$question\n',
-                      style: TextStyle(color: colors.muted),
-                      children: [
-                        TextSpan(
-                          text: answers.join('、'),
-                          style: TextStyle(color: colors.ink),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-          ],
-        );
+        return _AnsweredQuestions(call: call, rows: rows);
       }
-      return Text(data == null ? '请在下方回答' : '已取消回答');
+      final waiting = data == null;
+      return _QuestionStatus(
+        icon: waiting ? FLucideIcons.messageCircle : FLucideIcons.circleX,
+        label: waiting ? '请在下方回答' : '已取消回答',
+        color: waiting ? colors.primary : colors.muted,
+      );
     }
     final label = TextStyle(
       fontSize: 11,
@@ -283,6 +264,141 @@ class _ToolDetails extends StatelessWidget {
       for (final entry in args.entries)
         if (entry.key != 'desc') entry.key: entry.value,
     };
+  }
+}
+
+class _QuestionStatus extends StatelessWidget {
+  const _QuestionStatus({
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Icon(icon, size: 14, color: color),
+        const SizedBox(width: 6),
+        Text(label, style: TextStyle(fontSize: 13, height: 1.4, color: color)),
+      ],
+    );
+  }
+}
+
+class _AnsweredQuestions extends StatelessWidget {
+  const _AnsweredQuestions({required this.call, required this.rows});
+
+  final ToolCallPart call;
+  final List<dynamic> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final items = <({String question, List<String> answers})>[
+      for (final row in rows)
+        if (row case {
+          'question': final String question,
+          'answers': final List answers,
+        })
+          (
+            question: question,
+            answers: [
+              for (final answer in answers)
+                if (answer is String && answer.trim().isNotEmpty) answer,
+            ],
+          ),
+    ];
+    if (items.isEmpty) return const SizedBox.shrink();
+    final numbered = items.length > 1;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) ...[
+            const SizedBox(height: 10),
+            Divider(height: 1, thickness: 1, color: colors.lineSoft),
+            const SizedBox(height: 10),
+          ],
+          Text(
+            numbered ? '${i + 1}. ${items[i].question}' : items[i].question,
+            style: TextStyle(fontSize: 12.5, height: 1.4, color: colors.muted),
+          ),
+          const SizedBox(height: 6),
+          _AnswerValues(
+            answers: items[i].answers,
+            chips:
+                items[i].answers.length > 1 ||
+                _hasOptions(call, items[i].question),
+          ),
+        ],
+      ],
+    );
+  }
+
+  static bool _hasOptions(ToolCallPart call, String question) {
+    final raw = call.args['questions'];
+    if (raw is! List) return false;
+    for (final item in raw) {
+      if (item is Map && item['question'] == question) {
+        final options = item['options'];
+        return options is List && options.isNotEmpty;
+      }
+    }
+    return false;
+  }
+}
+
+class _AnswerValues extends StatelessWidget {
+  const _AnswerValues({required this.answers, required this.chips});
+
+  final List<String> answers;
+  final bool chips;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final style = TextStyle(
+      fontSize: 13.5,
+      fontWeight: FontWeight.w500,
+      height: 1.4,
+      color: colors.ink,
+    );
+    if (answers.isEmpty) return const SizedBox.shrink();
+    if (!chips) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Icon(FLucideIcons.check, size: 13, color: colors.action),
+          ),
+          const SizedBox(width: 6),
+          Expanded(child: Text(answers.first, style: style)),
+        ],
+      );
+    }
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        for (final answer in answers)
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.primarySoft,
+              borderRadius: BorderRadius.circular(context.radii.chip),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Text(answer, style: style),
+            ),
+          ),
+      ],
+    );
   }
 }
 

@@ -196,6 +196,11 @@ Future<void> _cacheAvatars(WidgetTester tester) async {
 
 void main() {
   testWidgets('输入区逐题答复，返回修改，单选自填互斥，多选可追加文字', (tester) async {
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
     final controller = UseChatController(provider: _ScriptProvider());
     addTearDown(controller.dispose);
     final pending = ValueNotifier<AiQuestionRequest?>(null);
@@ -216,12 +221,12 @@ void main() {
     pending.value = request;
     await tester.pumpAndSettle();
     expect(find.text('未发送草稿'), findsNothing);
-    expect(
-      tester
-          .widget<FilledButton>(find.widgetWithText(FilledButton, '下一题'))
-          .onPressed,
-      isNull,
-    );
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(find.text('单选'), findsOneWidget);
+    await tester.tap(find.text('下一题'));
+    await tester.pumpAndSettle();
+    expect(find.text('这笔是什么？'), findsOneWidget);
+    expect(find.text('分析哪些方面？'), findsNothing);
     Future<void> tap(String label) async {
       await tester.tap(find.text(label));
       await tester.pumpAndSettle();
@@ -252,6 +257,11 @@ void main() {
   });
 
   testWidgets('小屏键盘下长选项可以滚动，提交按钮不被遮挡且可取消', (tester) async {
+    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
+        FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(
+      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
+    );
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 640);
     tester.view.viewInsets = const FakeViewPadding(bottom: 310);
