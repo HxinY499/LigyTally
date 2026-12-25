@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
@@ -39,7 +41,8 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
       _loadError = null;
     });
     try {
-      final value = await ref.read(aiSettingsProvider.future);
+      final cached = ref.read(aiSettingsProvider).valueOrNull;
+      final value = cached ?? await ref.read(aiSettingsProvider.future);
       final memory = await AiMemoryStore().read();
       if (!mounted) return;
       setState(() {
@@ -53,6 +56,21 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
         _loading = false;
         _loadError = error;
       });
+    }
+  }
+
+  Future<void> _setReasoning(AiReasoningEffort effort) async {
+    try {
+      if (ref.read(aiSettingsProvider).hasError) {
+        ref.invalidate(aiSettingsProvider);
+        await ref.read(aiSettingsProvider.future);
+        if (!mounted) return;
+      }
+      await ref.read(aiSettingsProvider.notifier).setReasoning(effort);
+    } on Object {
+      if (mounted) {
+        showAppToast(context, message: '保存设置失败', level: AppToastLevel.error);
+      }
     }
   }
 
@@ -128,7 +146,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final settings = _settings;
+    final settings = ref.watch(aiSettingsProvider).valueOrNull ?? _settings;
     return AppTopBar(
       title: 'AI 助手设置',
       slivers: [
@@ -208,7 +226,7 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
                 child: AiReasoningSlider(
                   value: settings.reasoning,
-                  onSelect: (effort) => _change((c) => c.setReasoning(effort)),
+                  onSelect: (effort) => unawaited(_setReasoning(effort)),
                 ),
               ),
             ],

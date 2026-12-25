@@ -133,6 +133,9 @@ class AiSettingsController extends AsyncNotifier<AiSettings> {
   static const _modelPrefsKey = 'ai_deepseek_model_v1';
   static const _reasoningPrefsKey = 'ai_deepseek_reasoning_v1';
 
+  int _reasoningEpoch = 0;
+  Future<void> _reasoningWrites = Future<void>.value();
+
   @override
   Future<AiSettings> build() async {
     final store = ref.read(deepSeekKeyStoreProvider);
@@ -208,11 +211,29 @@ class AiSettingsController extends AsyncNotifier<AiSettings> {
   }
 
   Future<void> setReasoning(AiReasoningEffort effort) async {
-    final current = state.value;
-    if (current == null || current.reasoning == effort) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_reasoningPrefsKey, effort.wireName);
+    var current = state.value;
+    if (current == null) {
+      await future;
+      current = state.value ?? await future;
+    }
+    if (current.reasoning == effort) return;
+    final epoch = ++_reasoningEpoch;
+    // 先改内存状态，设置页和聊天页立刻读到最新档位。
     state = AsyncData(current.copyWith(reasoning: effort));
+    final write = _reasoningWrites.then(
+      (_) => _persistReasoning(epoch, effort),
+    );
+    _reasoningWrites = write.then((_) {}, onError: (_) {});
+    await write;
+  }
+
+  Future<void> _persistReasoning(int epoch, AiReasoningEffort effort) async {
+    if (epoch != _reasoningEpoch) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (epoch != _reasoningEpoch) return;
+    if (!await prefs.setString(_reasoningPrefsKey, effort.wireName)) {
+      throw StateError('无法保存设置');
+    }
   }
 
   Future<void> clearKey(AiPlatform platform) async {
