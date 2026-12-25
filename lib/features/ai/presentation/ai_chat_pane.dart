@@ -335,10 +335,7 @@ class _AiChatPaneState extends State<AiChatPane> {
     FocusScope.of(context).unfocus();
     setState(() {
       _choices = choices;
-      _selected.addAll([
-        for (final item in items)
-          if (item.turnId == anchor.turnId) item.id,
-      ]);
+      _selected.add(anchor.id);
     });
     widget.onSelectingChanged?.call(true);
   }

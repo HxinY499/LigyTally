@@ -2040,14 +2040,14 @@ void main() {
     expect(find.text('分享'), findsOneWidget);
     await tester.tap(find.text('分享'));
     await tester.pumpAndSettle();
-    expect(find.text('已选 2'), findsOneWidget);
+    expect(find.text('已选 1'), findsOneWidget);
     await tester.tapAt(tester.getCenter(photos.first));
     await tester.pumpAndSettle();
     expect(viewer, findsNothing);
-    expect(find.text('已选 1'), findsOneWidget);
+    expect(find.text('已选 0'), findsOneWidget);
     await tester.tapAt(tester.getCenter(photos.last));
     await tester.pumpAndSettle();
-    expect(find.text('已选 2'), findsOneWidget);
+    expect(find.text('已选 1'), findsOneWidget);
     await tester.tap(find.text('图片'));
     await tester.pump();
     final poster = find.byType(AiSharePoster);
@@ -2274,7 +2274,7 @@ void main() {
     expect(tester.getCenter(question).dy, closeTo(y, 60));
   });
 
-  testWidgets('从回复分享默认选中整轮，能跨轮调整并保留草稿和选择', (tester) async {
+  testWidgets('从回复分享默认只选该条回复，能跨轮单条调整并保留草稿和选择', (tester) async {
     await _cacheAvatars(tester);
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -2331,15 +2331,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.element(transcript), same(original));
     expect(find.text('选择对话'), findsOneWidget);
-    expect(find.text('已选 2'), findsOneWidget);
+    expect(find.text('已选 1'), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     expect(find.byTooltip('分享'), findsNothing);
     expect(find.byTooltip('复制'), findsNothing);
     await tester.tapAt(tester.getCenter(find.text('上个月呢')));
     await tester.pumpAndSettle();
-    expect(find.text('已选 3'), findsOneWidget);
+    expect(find.text('已选 2'), findsOneWidget);
     await tester.tapAt(tester.getCenter(find.text('这个月呢')));
     await tester.pumpAndSettle();
+    expect(find.text('已选 3'), findsOneWidget);
     final messenger = tester.binding.defaultBinaryMessenger;
     const channel = MethodChannel('dev.fluttercommunity.plus/share');
     String? shared;
@@ -2348,6 +2349,8 @@ void main() {
       return 'test';
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await tester.tapAt(tester.getCenter(find.text('这个月呢')));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('文本'));
     await tester.pumpAndSettle();
     expect(shared, '我\n上个月呢\n\n芝麻\n餐饮最多。\n账单已不可用');
@@ -2466,9 +2469,19 @@ void main() {
     final reads = db.reads;
     await tester.tap(find.byTooltip('分享'));
     await tester.pumpAndSettle();
+    expect(find.text('已选 1'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('帮我记一下'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getCenter(find.text('帮我记一下')));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2'), findsOneWidget);
     expect(db.reads, reads);
-    expect(find.textContaining('28.00'), findsOneWidget);
-    expect(find.textContaining('89.00'), findsNothing);
+    expect(find.textContaining('28.00', skipOffstage: false), findsOneWidget);
+    expect(find.textContaining('89.00', skipOffstage: false), findsNothing);
     await tester.tap(find.text('文本'));
     await tester.pumpAndSettle();
     expect(text, contains('我\n帮我记一下\n\n芝麻\n明细如下。'));
@@ -2555,7 +2568,7 @@ void main() {
     await tester.pump();
     db.blocked!.complete();
     await tester.pumpAndSettle();
-    expect(find.text('已选 1'), findsOneWidget);
+    expect(find.text('已选 0'), findsOneWidget);
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(shared, isFalse);
   });
@@ -2580,11 +2593,7 @@ void main() {
           Scaffold(
             bottomNavigationBar: AiShareBar(
               messages: const [
-                AiShareMessage(
-                  id: 'a',
-                  turnId: 'u',
-                  answer: '<bills>["missing"]</bills>',
-                ),
+                AiShareMessage(id: 'a', answer: '<bills>["missing"]</bills>'),
               ],
               cards: {},
             ),

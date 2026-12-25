@@ -35,7 +35,6 @@ bool userMessageIsShareable(AiMessage message) =>
 class AiShareMessage {
   const AiShareMessage({
     required this.id,
-    required this.turnId,
     this.user,
     this.answer,
     this.receipts = const [],
@@ -43,7 +42,6 @@ class AiShareMessage {
   });
 
   final String id;
-  final String turnId;
   final AiMessage? user;
   final String? answer;
   final List<AiReceipt> receipts;
@@ -77,7 +75,6 @@ List<AiShareMessage> shareMessages(
   required bool busy,
 }) {
   final items = <AiShareMessage>[];
-  String? userId;
   final turn = <AiMessage>[];
   void finishTurn() {
     if (turn.isEmpty) return;
@@ -90,7 +87,6 @@ List<AiShareMessage> shareMessages(
     items.add(
       AiShareMessage(
         id: id,
-        turnId: userId ?? id,
         answer: answer,
         receipts: receipts,
         saved: turnWasSaved(turn),
@@ -102,7 +98,6 @@ List<AiShareMessage> shareMessages(
     if (message.role == AiRole.user) {
       finishTurn();
       turn.clear();
-      userId = message.id;
       if (message.status == AiMessageStatus.streaming ||
           !userMessageIsShareable(message)) {
         continue;
@@ -110,7 +105,6 @@ List<AiShareMessage> shareMessages(
       items.add(
         AiShareMessage(
           id: message.id,
-          turnId: message.id,
           user: message.copyWith(
             parts: [
               for (final part in message.parts)
