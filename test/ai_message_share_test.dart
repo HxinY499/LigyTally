@@ -4,6 +4,7 @@ import 'package:flutter_ai_client/flutter_ai_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ligy_tally/features/ai/application/ai_message_share.dart';
 import 'package:ligy_tally/features/ai/application/ai_turn_format.dart';
+import 'package:ligy_tally/features/ai/presentation/ai_share_cards.dart';
 
 void main() {
   test('选择列表中的摘要隐藏标记，另列账单和图表类型', () {
@@ -14,7 +15,7 @@ void main() {
         '<bills>["tx-1"]</bills>';
     expect(plainAnswerText(raw), '这个月餐饮花得最多。\n\n最大的一笔是：');
     expect(answerIsShareable(raw), isTrue);
-    const message = AiShareMessage(id: 'a', turnId: 'u', answer: raw);
+    const message = AiShareMessage(id: 'a', answer: raw);
     expect(message.attachments, '账单 · 图表');
   });
 
@@ -23,7 +24,7 @@ void main() {
         '<chart>{"type":"trend","from":"2026-11-01","to":"2026-11-30"}</chart>';
     expect(plainAnswerText(raw), isNull);
     expect(answerIsShareable(raw), isTrue);
-    const message = AiShareMessage(id: 'a', turnId: 'u', answer: raw);
+    const message = AiShareMessage(id: 'a', answer: raw);
     expect(message.attachments, '图表');
   });
 
@@ -99,9 +100,29 @@ void main() {
       AiMessage.text(id: 'busy', role: AiRole.assistant, text: '尚未完成'),
     ], busy: true);
     expect(items.map((m) => m.id), ['u', 'a', 'u2']);
-    expect(items.map((m) => m.turnId), ['u', 'u', 'u2']);
+    expect(items.map((m) => m.user != null), [true, false, true]);
     expect(items.first.user!.parts.single, isA<TextPart>());
     expect(items[1].summary, '好的。 已记入 1 笔');
     expect(items[1].saved, isTrue);
+  });
+
+  test('分享文本只拼接实际选中的消息，并保持原来的时间顺序', () {
+    final user = AiShareMessage(
+      id: 'u',
+      user: AiMessage.text(id: 'u', role: AiRole.user, text: '午饭记一下'),
+    );
+    const reply = AiShareMessage(id: 'a', answer: '已记好午饭。');
+    const later = AiShareMessage(id: 'a2', answer: '晚上还有一笔。');
+
+    expect(shareTranscriptText([reply], const {}), '芝麻\n已记好午饭。');
+    expect(shareTranscriptText([user], const {}), '我\n午饭记一下');
+    expect(
+      shareTranscriptText([user, reply, later], const {}),
+      '我\n午饭记一下\n\n芝麻\n已记好午饭。\n\n芝麻\n晚上还有一笔。',
+    );
+    expect(
+      shareTranscriptText([reply, later], const {}),
+      '芝麻\n已记好午饭。\n\n芝麻\n晚上还有一笔。',
+    );
   });
 }

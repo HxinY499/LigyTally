@@ -286,7 +286,6 @@ void main() {
             messages: const [
               AiShareMessage(
                 id: 'a',
-                turnId: 'u',
                 answer: '已经帮你记好了。',
                 receipts: [receipt],
                 saved: true,

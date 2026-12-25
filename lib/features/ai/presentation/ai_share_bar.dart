@@ -343,20 +343,11 @@ class AiSharePoster extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 7),
-                  for (final bytes in messageImageBytes(user))
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ClipRRect(
-                        borderRadius: context.radii.blockAll,
-                        child: broken.contains(MemoryImage(bytes))
-                            ? const Text('图片无法显示')
-                            : Image.memory(
-                                bytes,
-                                fit: BoxFit.fitWidth,
-                                errorBuilder: (_, _, _) => const Text('图片无法显示'),
-                              ),
-                      ),
-                    ),
+                  if (messageImageBytes(user) case final photos
+                      when photos.isNotEmpty) ...[
+                    AiShareUserPhotos(images: photos, broken: broken),
+                    const SizedBox(height: 8),
+                  ],
                   if (userShareText(user) case final text?)
                     AiMessageBubble(
                       message: AiMessage.text(
@@ -417,6 +408,245 @@ class AiSharePoster extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// 分享长图里用户图片的最大宽度，接近聊天里用户气泡的克制比例。
+const kShareUserPhotoMaxWidth = 248.0;
+
+/// 分享长图里单张用户图片的最大高度。长图按此高度从顶部裁切。
+const kShareUserPhotoMaxHeight = 240.0;
+
+/// 用户图片靠右缩略展示：单张限制宽高，多张排成紧凑格子。
+class AiShareUserPhotos extends StatelessWidget {
+  const AiShareUserPhotos({
+    super.key,
+    required this.images,
+    required this.broken,
+  });
+
+  final List<Uint8List> images;
+  final Set<ImageProvider> broken;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: kShareUserPhotoMaxWidth),
+        child: images.length == 1
+            ? _ShareUserPhoto(
+                key: const ValueKey('share-user-photo-0'),
+                bytes: images.first,
+                broken: broken,
+              )
+            : LayoutBuilder(
+                builder: (context, constraints) {
+                  const gap = 4.0;
+                  final cell = (constraints.maxWidth - gap) / 2;
+                  return Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: gap,
+                    runSpacing: gap,
+                    children: [
+                      for (var i = 0; i < images.length; i++)
+                        SizedBox(
+                          width: cell,
+                          height: cell,
+                          child: _ShareUserPhoto(
+                            key: ValueKey('share-user-photo-$i'),
+                            bytes: images[i],
+                            broken: broken,
+                            tile: true,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+      ),
+    );
+  }
+}
+
+class _ShareUserPhoto extends StatefulWidget {
+  const _ShareUserPhoto({
+    super.key,
+    required this.bytes,
+    required this.broken,
+    this.tile = false,
+  });
+
+  final Uint8List bytes;
+  final Set<ImageProvider> broken;
+  final bool tile;
+
+  @override
+  State<_ShareUserPhoto> createState() => _ShareUserPhotoState();
+}
+
+class _ShareUserPhotoState extends State<_ShareUserPhoto> {
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  Size? _size;
+  var _failed = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(_ShareUserPhoto oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.bytes != widget.bytes || oldWidget.broken != widget.broken) {
+      _size = null;
+      _failed = false;
+      _resolve();
+    }
+  }
+
+  @override
+  void dispose() {
+    _stopListening();
+    super.dispose();
+  }
+
+  void _stopListening() {
+    final listener = _listener;
+    if (listener != null) _stream?.removeListener(listener);
+    _stream = null;
+    _listener = null;
+  }
+
+  void _resolve() {
+    _stopListening();
+    if (widget.broken.contains(MemoryImage(widget.bytes))) {
+      _failed = true;
+      return;
+    }
+    final stream = MemoryImage(
+      widget.bytes,
+    ).resolve(createLocalImageConfiguration(context));
+    late final ImageStreamListener listener;
+    listener = ImageStreamListener(
+      (info, sync) {
+        final size = Size(
+          info.image.width.toDouble(),
+          info.image.height.toDouble(),
+        );
+        if (!mounted || _listener != listener) return;
+        if (sync) {
+          _size = size;
+          _failed = false;
+          return;
+        }
+        setState(() {
+          _size = size;
+          _failed = false;
+        });
+      },
+      onError: (_, _) {
+        if (!mounted || _listener != listener) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _listener != listener) return;
+          setState(() => _failed = true);
+        });
+      },
+    );
+    _stream = stream;
+    _listener = listener;
+    stream.addListener(listener);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final radius = AiThemeExtension.of(context).bubbleRadius;
+    final failed = _failed || widget.broken.contains(MemoryImage(widget.bytes));
+    final child = failed
+        ? _broken(colors)
+        : _size == null
+        ? _waiting(colors)
+        : Image.memory(
+            widget.bytes,
+            fit: widget.tile ? BoxFit.cover : _fit(_size!),
+            alignment: widget.tile ? Alignment.center : _alignment(_size!),
+            width: double.infinity,
+            height: double.infinity,
+            gaplessPlayback: true,
+            filterQuality: FilterQuality.medium,
+            errorBuilder: (_, _, _) => _broken(colors),
+          );
+    final photo = Container(
+      foregroundDecoration: BoxDecoration(
+        borderRadius: radius,
+        border: Border.all(color: colors.lineSoft),
+      ),
+      child: ClipRRect(
+        borderRadius: radius,
+        child: ColoredBox(color: colors.fill, child: child),
+      ),
+    );
+    if (widget.tile) return photo;
+    return SizedBox.fromSize(size: _layoutSize(_size), child: photo);
+  }
+
+  Size _layoutSize(Size? intrinsic) {
+    if (widget.tile) {
+      return const Size.square(kShareUserPhotoMaxWidth);
+    }
+    if (intrinsic == null || intrinsic.width <= 0 || intrinsic.height <= 0) {
+      return const Size(168, 168);
+    }
+    if (_cropsLongImage(intrinsic)) {
+      return const Size(kShareUserPhotoMaxWidth, kShareUserPhotoMaxHeight);
+    }
+    final scale = math.min(
+      1.0,
+      math.min(
+        kShareUserPhotoMaxWidth / intrinsic.width,
+        kShareUserPhotoMaxHeight / intrinsic.height,
+      ),
+    );
+    return Size(intrinsic.width * scale, intrinsic.height * scale);
+  }
+
+  bool _cropsLongImage(Size intrinsic) {
+    if (intrinsic.height <= intrinsic.width * 1.6) return false;
+    final containScale = math.min(
+      kShareUserPhotoMaxWidth / intrinsic.width,
+      kShareUserPhotoMaxHeight / intrinsic.height,
+    );
+    return intrinsic.width * containScale < kShareUserPhotoMaxWidth * 0.72;
+  }
+
+  BoxFit _fit(Size intrinsic) =>
+      _cropsLongImage(intrinsic) ? BoxFit.cover : BoxFit.contain;
+
+  Alignment _alignment(Size intrinsic) =>
+      _cropsLongImage(intrinsic) ? Alignment.topCenter : Alignment.center;
+
+  Widget _waiting(AppColors colors) {
+    return Center(
+      child: SizedBox.square(
+        dimension: 18,
+        child: CircularProgressIndicator(
+          strokeWidth: 1.6,
+          color: colors.inactive,
+        ),
+      ),
+    );
+  }
+
+  Widget _broken(AppColors colors) {
+    return Center(
+      child: Text(
+        '图片无法显示',
+        style: TextStyle(fontSize: 12, height: 1.3, color: colors.muted),
       ),
     );
   }
