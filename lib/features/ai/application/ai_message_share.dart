@@ -53,8 +53,8 @@ class AiShareMessage {
     final question = user;
     if (question != null) return userShareText(question) ?? '';
     return [
-      for (final receipt in receipts) receipt.label,
       ?plainAnswerText(answer ?? ''),
+      for (final receipt in receipts) receipt.label,
     ].join(' ');
   }
 

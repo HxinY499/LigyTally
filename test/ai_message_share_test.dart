@@ -101,7 +101,7 @@ void main() {
     expect(items.map((m) => m.id), ['u', 'a', 'u2']);
     expect(items.map((m) => m.turnId), ['u', 'u', 'u2']);
     expect(items.first.user!.parts.single, isA<TextPart>());
-    expect(items[1].summary, '已记入 1 笔 好的。');
+    expect(items[1].summary, '好的。 已记入 1 笔');
     expect(items[1].saved, isTrue);
   });
 }

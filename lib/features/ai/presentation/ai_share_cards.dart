@@ -69,12 +69,12 @@ String shareTranscriptText(List<AiShareMessage> messages, AiShareCards cards) {
         final blocks = splitAnswerBlocks(message.answer ?? '');
         final parts = [
           kAiAssistantName,
-          for (final receipt in message.receipts) receipt.label,
           for (final (index, block) in blocks.indexed)
             if (block is AiAnswerTextBlock)
               ?plainAnswerText(block.text)
             else
               cards[cardKey(message.id, index, block)]!.text,
+          for (final receipt in message.receipts) receipt.label,
         ];
         return parts.join('\n');
       })

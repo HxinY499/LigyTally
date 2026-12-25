@@ -668,6 +668,24 @@ class AppDatabase extends _$AppDatabase {
     ];
   }
 
+  /// 按 id 订阅账单。编辑或删除后，打开中的回执列表跟着刷新。
+  Stream<List<LedgerItem>> watchTransactionsByIds(Iterable<String> ids) {
+    final wanted = ids.toSet();
+    if (wanted.isEmpty) return Stream.value(const []);
+    final query = select(transactions).join([
+      innerJoin(categories, categories.id.equalsExp(transactions.categoryId)),
+    ])..where(transactions.id.isIn(wanted));
+    return query.watch().map(
+      (rows) => [
+        for (final row in rows)
+          LedgerItem(
+            transaction: row.readTable(transactions),
+            category: row.readTable(categories),
+          ),
+      ],
+    );
+  }
+
   /// 一次性快照：区间内按业务口径汇总的收支。
   ///
   /// 与 [watchSummary] 共用同一段 SQL 口径，AI 工具不要另写一套聚合。

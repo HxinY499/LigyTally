@@ -425,11 +425,57 @@ void main() {
     expect(result['skippedByUserCount'], 1);
     expect(result['modifiedByUser'], isTrue);
     expect(result['amountCents'], 3200);
+    expect(result['transactionId'], 'ai-batch-1-0');
+    expect(result['transactionIds'], ['ai-batch-1-0']);
 
     final rows = await database.exportTransactions();
     expect(rows, hasLength(1));
     expect(rows.single.id, 'ai-batch-1-0');
     expect(rows.single.amountCents, 3200);
+  });
+
+  test('批量记账结果带上全部账单 id', () async {
+    final result = await tools.saveTransactions({
+      'items': [
+        {
+          'kind': 'expense',
+          'amountCents': 2800,
+          'categoryId': 'expense_food_meals',
+          'accountingDate': '2026-10-19',
+          'note': '午饭',
+        },
+        {
+          'kind': 'expense',
+          'amountCents': 1800,
+          'categoryId': 'expense_transport_taxi',
+          'accountingDate': '2026-10-19',
+          'note': '打车',
+        },
+      ],
+    }, toolCallId: 'batch-ids');
+    expect(result['savedCount'], 2);
+    expect(result['transactionIds'], ['ai-batch-ids-0', 'ai-batch-ids-1']);
+    expect(
+      [
+        for (final row in result['transactions']! as List)
+          (row as Map)['transactionId'],
+      ],
+      ['ai-batch-ids-0', 'ai-batch-ids-1'],
+    );
+  });
+
+  test('单笔 saveTransaction 结果带上账单 id', () async {
+    final result = await tools.saveTransaction({
+      'kind': 'expense',
+      'amountCents': 1600,
+      'categoryId': 'expense_food_meals',
+      'accountingDate': '2026-10-21',
+      'note': '早餐',
+    });
+    expect(result['ok'], isTrue);
+    expect(result['savedCount'], 1);
+    expect(result['transactionId'], isNotEmpty);
+    expect(result['transactionIds'], [result['transactionId']]);
   });
 
   test('同一个 toolCallId 重试不会写出两笔账', () async {

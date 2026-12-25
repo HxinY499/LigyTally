@@ -486,6 +486,7 @@ void main() {
     expect(find.text('已取消记账'), findsOneWidget);
     expect(find.text('记账出错，请核对账本'), findsOneWidget);
     expect(find.text('未收到记账结果，请核对账本'), findsOneWidget);
+    expect(find.byIcon(FLucideIcons.chevronRight), findsNothing);
   });
 
   testWidgets('芝麻按本机时间展示一张小图和一句问候，所有素材都是单帧', (tester) async {
@@ -2470,7 +2471,13 @@ void main() {
     expect(find.textContaining('89.00'), findsNothing);
     await tester.tap(find.text('文本'));
     await tester.pumpAndSettle();
-    expect(text, contains('我\n帮我记一下\n\n芝麻\n已记入 1 笔'));
+    expect(text, contains('我\n帮我记一下\n\n芝麻\n明细如下。'));
+    expect(text, contains('已记入 1 笔'));
+    final transcript = text!;
+    expect(
+      transcript.indexOf('已记入 1 笔'),
+      greaterThan(transcript.indexOf('明细如下。')),
+    );
     expect(text, contains('28.00'));
     expect(text, contains('午饭'));
     expect(text, isNot(contains('private-id')));

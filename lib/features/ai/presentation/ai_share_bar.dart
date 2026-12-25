@@ -385,17 +385,20 @@ class AiSharePoster extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  for (final receipt in item.receipts)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: AiReceiptCard(receipt: receipt),
-                    ),
                   if (item.answer case final answer?)
                     AiAnswerBlocks(
                       text: answer,
                       messageId: item.id,
                       cards: cards,
                       onCardReady: onCardReady,
+                    ),
+                  for (final receipt in item.receipts)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: AiReceiptCard(
+                        receipt: receipt,
+                        interactive: false,
+                      ),
                     ),
                 ],
               ],
