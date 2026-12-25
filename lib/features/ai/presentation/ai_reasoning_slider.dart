@@ -5,7 +5,7 @@ import 'package:forui/forui.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_settings.dart';
 
-/// 拖动时只更新档位提示，松手才写入设置或结束选择。
+/// 拖动和松手都先停在所选档位，等外部值跟上后再交回父组件。
 class AiReasoningSlider extends StatefulWidget {
   const AiReasoningSlider({
     super.key,
@@ -22,17 +22,37 @@ class AiReasoningSlider extends StatefulWidget {
 
 class _AiReasoningSliderState extends State<AiReasoningSlider> {
   static const _levels = AiReasoningEffort.values;
-  AiReasoningEffort? _drag;
+  AiReasoningEffort? _local;
+
+  AiReasoningEffort get _current => _local ?? widget.value;
+
+  @override
+  void didUpdateWidget(covariant AiReasoningSlider oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_local != null && widget.value == _local) {
+      _local = null;
+    } else if (widget.value != oldWidget.value && widget.value != _local) {
+      _local = null;
+    }
+  }
+
+  void _preview(AiReasoningEffort effort) {
+    if (effort == _current) return;
+    HapticFeedback.selectionClick();
+    setState(() => _local = effort);
+  }
 
   void _commit(AiReasoningEffort effort) {
-    setState(() => _drag = null);
+    if (_local != effort) {
+      setState(() => _local = effort);
+    }
     widget.onSelect(effort);
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    final current = _drag ?? widget.value;
+    final current = _current;
     // 每个标签的中心与对应刻度重合，端点也留够「最高」的宽度。
     final labelWidth = (MediaQuery.textScalerOf(context).scale(14) * 2 + 12)
         .clamp(40.0, 64.0);
@@ -69,12 +89,7 @@ class _AiReasoningSliderState extends State<AiReasoningSlider> {
                 max: (_levels.length - 1).toDouble(),
                 divisions: _levels.length - 1,
                 semanticFormatterCallback: (v) => _levels[v.round()].label,
-                onChanged: (v) {
-                  final next = _levels[v.round()];
-                  if (next == (_drag ?? widget.value)) return;
-                  HapticFeedback.selectionClick();
-                  setState(() => _drag = next);
-                },
+                onChanged: (v) => _preview(_levels[v.round()]),
                 onChangeEnd: (v) => _commit(_levels[v.round()]),
               ),
             ),
@@ -119,6 +134,7 @@ Future<AiReasoningEffort?> showAiReasoningSheet(
   BuildContext context, {
   required AiReasoningEffort value,
   required bool alwaysOn,
+  ValueChanged<AiReasoningEffort>? onSelect,
 }) {
   final colors = context.colors;
   return showModalBottomSheet<AiReasoningEffort>(
@@ -170,7 +186,10 @@ Future<AiReasoningEffort?> showAiReasoningSheet(
               const SizedBox(height: 8),
               AiReasoningSlider(
                 value: value,
-                onSelect: (effort) => Navigator.pop(sheet, effort),
+                onSelect: (effort) {
+                  onSelect?.call(effort);
+                  Navigator.pop(sheet, effort);
+                },
               ),
             ],
           ),

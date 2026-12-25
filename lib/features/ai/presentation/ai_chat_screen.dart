@@ -147,7 +147,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       });
     }
     try {
-      final settings = await ref.read(aiSettingsProvider.future);
+      final AiSettings settings =
+          ref.read(aiSettingsProvider).valueOrNull ??
+          await ref.read(aiSettingsProvider.future);
       if (!mounted || generation != _generation) return;
       final firstOpen = _firstOpen;
       _firstOpen = false;
@@ -385,10 +387,25 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     await ref.read(aiSettingsProvider.notifier).setModel(model);
   }
 
+  void _syncReasoning(AiSettings? settings) {
+    if (settings == null || !mounted || _loading) return;
+    if (settings.reasoning == _reasoning && identical(_settings, settings)) {
+      return;
+    }
+    if (settings.reasoning != _reasoning) {
+      _session?.useReasoning(settings.reasoning);
+    }
+    setState(() {
+      _settings = settings;
+      _reasoning = settings.reasoning;
+    });
+  }
+
   Future<void> _applyReasoning(AiReasoningEffort effort) async {
-    if (effort == _reasoning) return;
-    setState(() => _reasoning = effort);
-    _session?.useReasoning(effort);
+    if (effort != _reasoning) {
+      setState(() => _reasoning = effort);
+      _session?.useReasoning(effort);
+    }
     await ref.read(aiSettingsProvider.notifier).setReasoning(effort);
   }
 
@@ -407,6 +424,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       context,
       value: _reasoning,
       alwaysOn: aiModelById(_model)?.thinkingAlwaysOn ?? false,
+      onSelect: (effort) => unawaited(_applyReasoning(effort)),
     );
     if (picked == null || !mounted) return;
     await _applyReasoning(picked);
@@ -422,6 +440,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(aiSettingsProvider, (previous, next) {
+      _syncReasoning(next.valueOrNull);
+    });
     // 冷启动恢复历史时直接显示紧凑态，避免先闪一下空会话的大标题。
     if (_loading && _settings == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
