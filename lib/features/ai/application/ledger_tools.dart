@@ -1079,7 +1079,9 @@ class LedgerToolService {
     );
     return {
       'ok': true,
+      'savedCount': 1,
       'transactionId': savedId,
+      'transactionIds': [savedId],
       'kind': draft.kind == 0 ? 'expense' : 'income',
       'amountCents': draft.amountCents,
       'categoryId': draft.category.id,
@@ -1151,10 +1153,14 @@ class LedgerToolService {
     }
 
     final skipped = proposed.length - savedRows.length;
+    final transactionIds = [
+      for (final row in savedRows) row['transactionId']! as String,
+    ];
     return {
       'ok': true,
       'proposedCount': proposed.length,
       'savedCount': savedRows.length,
+      'transactionIds': transactionIds,
       if (skipped > 0) 'skippedByUserCount': skipped,
       if (anyModified) 'modifiedByUser': true,
       if (savedRows.length == 1) ...savedRows.single,

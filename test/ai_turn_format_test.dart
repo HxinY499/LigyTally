@@ -329,6 +329,78 @@ void main() {
     expect(occupiedTokens(finished.usage!), 1020);
   });
 
+  test('记账回执解析账单 id，旧结果只有笔数时保持不可点', () {
+    expect(
+      receiptTransactionIds({
+        'ok': true,
+        'transactionId': 't1',
+        'transactionIds': ['t1', 't2'],
+        'transactions': [
+          {'transactionId': 't2'},
+          {'transactionId': 't3'},
+        ],
+      }),
+      ['t1', 't2', 't3'],
+    );
+    expect(
+      receiptTransactionIds({
+        'ok': true,
+        'savedCount': 2,
+        'transactionIds': [1, null, '', 'keep'],
+        'transactions': 'broken',
+      }),
+      ['keep'],
+    );
+    expect(receiptTransactionIds({'ok': true, 'savedCount': 2}), isEmpty);
+    expect(receiptTransactionIds('error'), isEmpty);
+
+    List<AiReceipt> receipts(Object result, {bool failed = false}) {
+      const call = ToolCallPart(
+        toolCallId: 'save',
+        toolName: 'save_transactions',
+        state: ToolCallState.outputAvailable,
+      );
+      return turnReceipts(
+        [
+          const AiMessage(id: 'a', role: AiRole.assistant, parts: [call]),
+        ],
+        {
+          'save': ToolResultPart(
+            toolCallId: 'save',
+            result: result,
+            isError: failed,
+          ),
+        },
+        working: false,
+      );
+    }
+
+    final fresh = receipts({
+      'ok': true,
+      'savedCount': 2,
+      'transactionIds': ['a', 'b'],
+    }).single;
+    expect(fresh.label, '已记入 2 笔');
+    expect(fresh.transactionIds, ['a', 'b']);
+    expect(receiptCanOpen(fresh), isTrue);
+
+    final legacy = receipts({'ok': true, 'savedCount': 2}).single;
+    expect(legacy.saved, isTrue);
+    expect(legacy.transactionIds, isEmpty);
+    expect(receiptCanOpen(legacy), isFalse);
+
+    final single = receipts({'ok': true, 'transactionId': 'only'}).single;
+    expect(single.label, '已记入 1 笔');
+    expect(single.transactionIds, ['only']);
+
+    final cancelled = receipts({
+      'ok': false,
+      'error': '用户取消了这次操作',
+    }, failed: true).single;
+    expect(cancelled.label, '已取消记账');
+    expect(receiptCanOpen(cancelled), isFalse);
+  });
+
   test('只有 prompt_cache_hit_tokens 时也记成缓存命中', () {
     final parser = DeepSeekChunkParser();
     parser.parse({

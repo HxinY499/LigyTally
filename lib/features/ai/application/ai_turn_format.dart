@@ -241,7 +241,45 @@ bool turnWasSaved(List<AiMessage> turn) {
   return false;
 }
 
-typedef AiReceipt = ({String id, String label, bool saved, bool warning});
+typedef AiReceipt = ({
+  String id,
+  String label,
+  bool saved,
+  bool warning,
+  List<String> transactionIds,
+});
+
+/// 从记账工具结果里取出已写入的账单 id。
+///
+/// 新结果会带 `transactionId` / `transactionIds` / `transactions`；
+/// 旧会话可能只有 `savedCount`，这时返回空列表，回执保持不可点。
+List<String> receiptTransactionIds(Object? data) {
+  if (data is! Map) return const [];
+  final ids = <String>[];
+  void add(Object? value) {
+    if (value is String && value.isNotEmpty && !ids.contains(value)) {
+      ids.add(value);
+    }
+  }
+
+  add(data['transactionId']);
+  final listed = data['transactionIds'];
+  if (listed is List) {
+    for (final item in listed) {
+      add(item);
+    }
+  }
+  final rows = data['transactions'];
+  if (rows is List) {
+    for (final row in rows) {
+      if (row is Map) add(row['transactionId']);
+    }
+  }
+  return ids;
+}
+
+bool receiptCanOpen(AiReceipt receipt) =>
+    receipt.saved && receipt.transactionIds.isNotEmpty;
 
 /// 聊天与分享共用同一份本地回执，不能按模型写的文字推断记账结果。
 List<AiReceipt> turnReceipts(
@@ -257,11 +295,13 @@ List<AiReceipt> turnReceipts(
     final failed =
         call.state == ToolCallState.error || (result?.isError ?? false);
     if (result == null && working && !failed) continue;
+    final ids = failed ? const <String>[] : receiptTransactionIds(data);
     final count = switch (data) {
       {'ok': true, 'savedCount': final int n} when !failed && n >= 0 => n,
       {'ok': true, 'transactionId': final String id}
           when !failed && id.isNotEmpty =>
         1,
+      _ when !failed && ids.isNotEmpty => ids.length,
       _ => null,
     };
     final saved = count != null && count > 0;
@@ -281,6 +321,7 @@ List<AiReceipt> turnReceipts(
       label: label,
       saved: saved,
       warning: !saved && !cancelled && count != 0,
+      transactionIds: saved ? ids : const [],
     ));
   }
   return receipts;

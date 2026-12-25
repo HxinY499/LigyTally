@@ -106,13 +106,17 @@ class _AiTurnBodyState extends State<AiTurnBody> {
                   hasAnswer: content.answer != null,
                 ),
               ),
-            for (final receipt in receipts)
-              AiReceiptCard(key: ValueKey(receipt.id), receipt: receipt),
             if (content.answer != null)
               AiAnswerBlocks(
                 text: content.answer!.text,
                 messageId: turn.first.id,
                 cards: widget.cards,
+              ),
+            for (final receipt in receipts)
+              AiReceiptCard(
+                key: ValueKey(receipt.id),
+                receipt: receipt,
+                interactive: !widget.selecting,
               ),
             if (!widget.selecting &&
                 !working &&
