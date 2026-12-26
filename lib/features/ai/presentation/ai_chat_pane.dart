@@ -16,6 +16,7 @@ import '../application/ai_turn_format.dart';
 import 'ai_arrival.dart';
 import 'ai_chat_scroll.dart';
 import 'ai_composer_bar.dart';
+import 'ai_history_loader.dart';
 import 'ai_message_share.dart';
 import 'ai_question_panel.dart';
 import 'ai_share_bar.dart';
@@ -74,7 +75,7 @@ class AiChatPane extends StatefulWidget {
   final UseChatController controller;
   final List<AiMessage> older;
   final Set<String> topics;
-  final VoidCallback? loadEarlier;
+  final Future<void> Function()? loadEarlier;
   final VoidCallback? onTyping;
   final int? Function()? contextTurns;
   final ValueListenable<AiQuestionRequest?>? questions;
@@ -228,11 +229,6 @@ class _AiChatPaneState extends State<AiChatPane> {
   bool _onScroll(ScrollNotification notification) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
-    }
-    if (notification.metrics.extentAfter < 200 &&
-        !_selecting &&
-        notification.metrics.pixels > 0) {
-      widget.loadEarlier?.call();
     }
     final show = notification.metrics.pixels > 1;
     if (show != _showJump) setState(() => _showJump = show);
@@ -485,6 +481,8 @@ class _AiChatPaneState extends State<AiChatPane> {
     if (busy && !hasReply) {
       rows.add((key: 'reply-$userId', message: null, userId: userId));
     }
+    final loadEarlier = _selecting ? null : widget.loadEarlier;
+    final loaderKey = ValueKey('earlier-${messages.firstOrNull?.id}');
     final list = ListView.builder(
       key: ObjectKey(widget.controller),
       controller: _scroll,
@@ -494,19 +492,15 @@ class _AiChatPaneState extends State<AiChatPane> {
         parent: ScrollConfiguration.of(context).getScrollPhysics(context),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 2),
-      itemCount: rows.length + (widget.loadEarlier == null ? 0 : 1),
+      itemCount: rows.length + (loadEarlier == null ? 0 : 1),
       findChildIndexCallback: (key) {
+        if (key == loaderKey && loadEarlier != null) return rows.length;
         final index = rows.indexWhere((row) => ValueKey(row.key) == key);
         return index < 0 ? null : rows.length - 1 - index;
       },
       itemBuilder: (context, index) {
         if (index == rows.length) {
-          return Center(
-            child: TextButton(
-              onPressed: widget.loadEarlier,
-              child: const Text('加载更早的消息'),
-            ),
-          );
+          return AiHistoryLoader(key: loaderKey, load: loadEarlier!);
         }
         final row = rows[rows.length - 1 - index];
         if (labels[row.key] case final label?) {

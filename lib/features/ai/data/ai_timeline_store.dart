@@ -51,7 +51,15 @@ bool completeChatTurn(List<AiMessage> messages) {
   return pending.isEmpty;
 }
 
+typedef HistoryEntry = ({
+  int seq,
+  DateTime time,
+  String question,
+  String answer,
+});
+
 class ChatPage {
+  static const size = 24;
   ChatPage(this.turns, this.topics, this.hasMore);
   final List<ChatTurn> turns;
   final Set<String> topics;
@@ -304,10 +312,15 @@ class AiTimelineStore {
     return result;
   }
 
-  Future<ChatPage> page({int? before, int size = 24}) async {
-    final list = await turns(before: before, limit: size + 1, images: true);
-    final more = list.length > size;
-    if (more) list.removeAt(0);
+  Future<ChatPage> page({int? before, int size = ChatPage.size}) async {
+    final list = await turns(before: before, limit: size, images: true);
+    // 探测上一页只查主键，不解码另一轮的消息、工具结果和图片。
+    final more =
+        list.isNotEmpty &&
+        list.length == size &&
+        (await _rows('SELECT seq FROM ai_chat_turns WHERE seq < ? LIMIT 1', [
+          Variable(list.first.seq),
+        ])).isNotEmpty;
     final topics = <String>{};
     if (list.isNotEmpty) {
       final rows = await _rows(
@@ -376,6 +389,30 @@ class AiTimelineStore {
             in (jsonDecode(row.read<String>('payload')) as List).reversed)
           {'day': row.read<String>('day'), ...item as Map},
     ].take(8).toList();
+  }
+
+  /// 记录面板只读文本索引。游标固定在上一页最早的一轮，新消息不会导致翻页重复。
+  Future<({List<HistoryEntry> entries, bool hasMore})> historyPage({
+    required String keyword,
+    int? before,
+  }) async {
+    final rows = await search(
+      keyword: keyword,
+      before: before,
+      limit: ChatPage.size + 1,
+    );
+    return (
+      hasMore: rows.length > ChatPage.size,
+      entries: [
+        for (final row in rows.take(ChatPage.size))
+          (
+            seq: row.read<int>('seq'),
+            time: DateTime.fromMillisecondsSinceEpoch(row.read<int>('started')),
+            question: row.read<String>('question'),
+            answer: row.read<String>('answer'),
+          ),
+      ],
+    );
   }
 
   // 中文短词匹配可见文本，不搜索工具 JSON 和思考过程。

@@ -1404,6 +1404,73 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
+  testWidgets('时间流和聊天记录靠近旧消息才翻页，翻页不移动阅读位置，搜索重新从头加载', (tester) async {
+    await pumpConfigured(
+      tester,
+      const Size(390, 844),
+      prepare: () => PrefsChatThreadStore().save(
+        'pages',
+        AiConversation(
+          id: 'pages',
+          messages: [
+            for (var i = 1; i <= 55; i++)
+              AiMessage.text(
+                id: 'u$i',
+                role: AiRole.user,
+                text: '午餐记录 $i',
+                createdAt: DateTime(2026, 12, 26, 10, i),
+              ),
+          ],
+        ),
+      ),
+    );
+    final chat = find.byType(AiChatPane);
+    AiChatPane pane() => tester.widget<AiChatPane>(chat);
+    final list = find.descendant(of: chat, matching: find.byType(ListView));
+    final scroll = tester.widget<ListView>(list).controller!;
+    expect(pane().controller.messages, hasLength(24));
+    expect(pane().older, isEmpty);
+    expect(scroll.offset, 0);
+    for (final count in [24, 31]) {
+      final target = scroll.position.maxScrollExtent - 60;
+      scroll.jumpTo(target);
+      await tester.pumpAndSettle();
+      expect(scroll.offset, closeTo(target, 1));
+      expect(pane().older, hasLength(count));
+    }
+    expect(pane().loadEarlier, isNull);
+    expect(pane().older.first.text, '午餐记录 1');
+    expect(pane().controller.messages, hasLength(24));
+
+    await tester.tap(find.byTooltip('聊天记录'));
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    final results = find.descendant(of: sheet, matching: find.byType(ListView));
+    int? rowCount() =>
+        tester.widget<ListView>(results).childrenDelegate.estimatedChildCount;
+    // 有下一页时，末尾还有一个加载指示器。
+    expect(rowCount(), 25);
+    expect(find.text('加载更多'), findsNothing);
+    for (final count in [49, 55]) {
+      final previous = rowCount();
+      for (var i = 0; i < 10 && rowCount() == previous; i++) {
+        await tester.drag(results, const Offset(0, -340));
+        await tester.pumpAndSettle();
+      }
+      expect(rowCount(), count);
+    }
+    await tester.enterText(find.byType(TextField).last, '午餐记录 55');
+    await tester.pumpAndSettle();
+    expect(rowCount(), 1);
+    expect(
+      find.descendant(of: results, matching: find.text('午餐记录 55')),
+      findsOneWidget,
+    );
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(rowCount(), 25);
+  });
+
   testWidgets('聊天记录支持关键词筛选和单轮删除', (tester) async {
     await pumpConfigured(tester, const Size(390, 844), prepare: seedThreads);
     await tester.tap(find.byTooltip('聊天记录'));

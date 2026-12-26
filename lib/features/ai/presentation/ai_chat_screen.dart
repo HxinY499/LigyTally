@@ -75,7 +75,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   bool _empty = true;
   final Set<String> _topics = {};
   int? _before;
-  bool _paging = false;
+  Future<void>? _paging;
   final List<AiMessage> _older = [];
 
   bool _loading = true;
@@ -103,6 +103,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   }
 
   void _disposeSession() {
+    _paging = null;
     final session = _session;
     if (session != null) {
       if (session.chat.status.isBusy) session.chat.stop();
@@ -251,23 +252,24 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     }
   }
 
-  Future<void> _loadEarlier() async {
+  Future<void> _loadEarlier() {
     final session = _session;
-    if (_paging || session == null || _before == null) return;
-    _paging = true;
-    try {
-      final page = await session.timeline.page(before: _before);
-      if (!mounted || _session != session) return;
-      setState(() {
-        _older.insertAll(0, page.messages);
-        _topics.addAll(page.topics);
-        _before = page.hasMore ? page.turns.first.seq : null;
-      });
-    } on Object {
-      if (mounted) showAppToast(context, message: '加载更早的消息失败');
-    } finally {
-      _paging = false;
-    }
+    final before = _before;
+    if (session == null || before == null) return Future.value();
+    // 快速来回滑动、加载指示器被回收重建时共享同一次读取。
+    return _paging ??= _readPage(session, before).whenComplete(() {
+      if (session == _session) _paging = null;
+    });
+  }
+
+  Future<void> _readPage(AiChatSession session, int before) async {
+    final page = await session.timeline.page(before: before);
+    if (!mounted || _session != session || _before != before) return;
+    setState(() {
+      _older.insertAll(0, page.messages);
+      _topics.addAll(page.topics);
+      _before = page.hasMore ? page.turns.first.seq : null;
+    });
   }
 
   Future<void> _newTopic() async {
@@ -545,7 +547,7 @@ class _ChatBody extends StatelessWidget {
   final AiChatSession session;
   final List<AiMessage> older;
   final Set<String> topics;
-  final VoidCallback? loadEarlier;
+  final Future<void> Function()? loadEarlier;
   final ValueChanged<bool> onSelectingChanged;
   final AiEntry? entry;
   final String model;

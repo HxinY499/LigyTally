@@ -92,6 +92,46 @@ void main() {
     ];
   }
 
+  test('记录按游标连续翻页，新增聊天不会挤掉旧记录，筛选后也按匹配结果翻页', () async {
+    for (var i = 1; i <= 49; i++) {
+      await store.save(
+        turn(i, question: i.isOdd ? '午饭' : '晚饭'),
+        completed: true,
+      );
+    }
+    final first = await store.historyPage(keyword: '');
+    expect(first.entries, hasLength(24));
+    expect(first.hasMore, isTrue);
+    await store.save(turn(50), completed: true);
+    final second = await store.historyPage(
+      keyword: '',
+      before: first.entries.last.seq,
+    );
+    expect(second.entries, hasLength(24));
+    expect(second.hasMore, isTrue);
+    final last = await store.historyPage(
+      keyword: '',
+      before: second.entries.last.seq,
+    );
+    expect(last.hasMore, isFalse);
+    expect(
+      [...first.entries, ...second.entries, ...last.entries].map((e) => e.seq),
+      [for (var i = 49; i >= 1; i--) i],
+    );
+
+    final lunch = await store.historyPage(keyword: '午饭');
+    expect(lunch.hasMore, isTrue);
+    expect(lunch.entries.last.question, '午饭3');
+    final earliest = await store.historyPage(
+      keyword: '午饭',
+      before: lunch.entries.last.seq,
+    );
+    expect(earliest.entries.single.question, '午饭1');
+    expect(earliest.hasMore, isFalse);
+    expect((await store.historyPage(keyword: '晚饭')).hasMore, isFalse);
+    expect((await store.page(before: 25)).hasMore, isFalse);
+  });
+
   test('同日超过六小时、跨日超过两小时切段，短间隔跨日不切', () {
     expect(timeBoundary(yesterday, DateTime(2026, 12, 26)), isFalse);
     expect(timeBoundary(yesterday, DateTime(2026, 12, 26, 0, 1)), isTrue);
