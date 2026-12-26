@@ -331,7 +331,7 @@ class AiComposerBarState extends State<AiComposerBar> {
     if (_reference == null && _quote == null) return const [];
     return [
       Padding(
-        padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+        padding: const EdgeInsets.fromLTRB(4, 2, 4, 4),
         child: Column(
           children: [
             if (_reference != null)

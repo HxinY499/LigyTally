@@ -25,8 +25,8 @@ class AiQuotePill extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final radius = BorderRadius.circular(AppRadius.pill);
-    final child = Padding(
-      padding: EdgeInsets.fromLTRB(10, 6, onDismiss == null ? 10 : 4, 6),
+    final padded = Padding(
+      padding: EdgeInsets.fromLTRB(10, 6, onDismiss == null ? 10 : 28, 6),
       child: Row(
         children: [
           if (icon != null) ...[
@@ -41,18 +41,37 @@ class AiQuotePill extends StatelessWidget {
               style: TextStyle(fontSize: 12, height: 1.3, color: colors.muted),
             ),
           ),
-          if (onDismiss != null)
-            IconButton(
-              tooltip: dismissTooltip,
-              onPressed: onDismiss,
-              visualDensity: VisualDensity.compact,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              icon: Icon(Icons.close, size: 15, color: colors.muted),
-            ),
         ],
       ),
     );
+    // 关闭按钮叠在右侧，高度跟文字行对齐，避免 IconButton 默认 48 热区把胶囊撑高。
+    final child = onDismiss == null
+        ? padded
+        : Stack(
+            alignment: Alignment.centerRight,
+            children: [
+              padded,
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: IconButton(
+                  tooltip: dismissTooltip,
+                  onPressed: onDismiss,
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    minimumSize: const Size(24, 24),
+                    padding: EdgeInsets.zero,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 24,
+                    height: 24,
+                  ),
+                  icon: Icon(Icons.close, size: 15, color: colors.muted),
+                ),
+              ),
+            ],
+          );
     return Material(
       color: colors.fill,
       shape: RoundedRectangleBorder(
