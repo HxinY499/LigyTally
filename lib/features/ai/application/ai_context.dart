@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../ledger/application/providers.dart';
 import '../data/ai_timeline_store.dart';
+import 'ai_quote.dart';
 import 'ai_settings.dart';
 import 'deepseek_provider.dart';
 
@@ -90,11 +91,12 @@ String _stamp(AiMessage m, DateTime fallback) {
 List<AiMessage> historyTurn(ChatTurn turn, {required bool tools}) {
   final user = turn.messages.first;
   final image = user.parts.any((p) => p is FilePart);
+  final quote = AiQuote.of(user);
   final result = <AiMessage>[
     user.copyWith(
       parts: [
         TextPart(
-          '${_stamp(user, turn.ended)}${user.text}${image ? ' [曾上传图片]' : ''}',
+          '${_stamp(user, turn.ended)}${user.text}${quote == null ? '' : '\n${quote.requestNote}'}${image ? ' [曾上传图片]' : ''}',
         ),
       ],
     ),
@@ -184,6 +186,9 @@ class AiContextService {
   Future<void> remove({int? seq}) => _queue(() => store.remove(seq: seq));
   Future<void> save(List<AiMessage> messages, {required bool completed}) =>
       _queue(() => store.save(messages, completed: completed));
+  Future<ChatTurn?> turn(int seq) => _queue(() => store.turn(seq));
+  Future<int?> locate(String messageId) =>
+      _queue(() => store.locate(messageId));
 
   /// 只允许在用户首次输入有效文本或提交时进入。页面构建、聚焦、预填不触发。
   Future<void> typing(Summarize summarize, {DateTime? now}) async {

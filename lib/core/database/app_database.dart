@@ -95,7 +95,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -139,6 +139,11 @@ class AppDatabase extends _$AppDatabase {
         await migrator.createTable(tallyTemplates);
       }
       if (from < 6) await _createChatTables();
+      if (from >= 6 && from < 7) {
+        await customStatement(
+          'ALTER TABLE ai_chat_turns ADD COLUMN quote_json TEXT',
+        );
+      }
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -150,7 +155,8 @@ class AppDatabase extends _$AppDatabase {
     await customStatement('''CREATE TABLE IF NOT EXISTS ai_chat_turns (
       seq INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT UNIQUE NOT NULL,
       started INTEGER NOT NULL, ended INTEGER NOT NULL, day TEXT NOT NULL,
-      complete INTEGER NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL
+      complete INTEGER NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL,
+      quote_json TEXT
     )''');
     await customStatement(
       'CREATE INDEX IF NOT EXISTS ai_chat_day ON ai_chat_turns(day,seq)',

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_ai_client/flutter_ai_client.dart';
 import 'package:forui/forui.dart';
@@ -8,6 +10,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../application/ai_context.dart';
+import '../application/ai_history_format.dart';
 import '../application/ai_turn_format.dart';
 import '../data/ai_timeline_store.dart';
 import 'ai_history_loader.dart';
@@ -27,48 +30,108 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
   final _rows = <HistoryEntry>[];
   String _keyword = '';
   int _generation = 0;
+  int _listEpoch = 0;
   bool _more = true;
   bool _removing = false;
+  bool _replacing = false;
+  bool _showSpinner = false;
   Future<void>? _pending;
   int? _expanded;
+  Timer? _debounce;
+  Timer? _spinner;
+
+  bool get _searching => _search.text.trim().isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(_onSearchTick);
+  }
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    _spinner?.cancel();
+    _search.removeListener(_onSearchTick);
     _search.dispose();
     super.dispose();
   }
 
-  void _filter(String input) {
+  void _onSearchTick() {
+    if (!mounted) return;
+    setState(() {});
+    final composing = _search.value.composing;
+    if (composing.isValid && !composing.isCollapsed) return;
+    _scheduleFilter(_search.text, immediate: false);
+  }
+
+  void _scheduleFilter(String input, {required bool immediate}) {
+    _debounce?.cancel();
+    if (immediate) {
+      _applyFilter(input);
+      return;
+    }
+    _debounce = Timer(const Duration(milliseconds: 150), () {
+      if (mounted) _applyFilter(input);
+    });
+  }
+
+  void _applyFilter(String input) {
     final keyword = input.trim();
     if (keyword == _keyword) return;
     setState(() {
       _generation++;
       _keyword = keyword;
-      _rows.clear();
       _expanded = null;
       _more = true;
       _pending = null;
+      _replacing = true;
+      _showSpinner = false;
     });
+    unawaited(_reload());
   }
 
-  Future<void> _load() {
+  Future<void> _reload() {
     final generation = _generation;
-    return _pending ??= _fetch(generation).whenComplete(() {
+    _spinner?.cancel();
+    _spinner = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted || generation != _generation || !_replacing) return;
+      setState(() => _showSpinner = true);
+    });
+    return _pending ??= _fetch(generation, replace: true).whenComplete(() {
       if (_generation == generation) _pending = null;
     });
   }
 
-  Future<void> _fetch(int generation) async {
+  Future<void> _load() {
+    if (_replacing) return _pending ?? Future.value();
+    final generation = _generation;
+    return _pending ??= _fetch(generation, replace: false).whenComplete(() {
+      if (_generation == generation) _pending = null;
+    });
+  }
+
+  Future<void> _fetch(int generation, {required bool replace}) async {
     await widget.timeline.flushed;
     if (!mounted || generation != _generation) return;
     final page = await widget.timeline.store.historyPage(
       keyword: _keyword,
-      before: _rows.lastOrNull?.seq,
+      before: replace ? null : _rows.lastOrNull?.seq,
     );
     if (!mounted || generation != _generation) return;
+    _spinner?.cancel();
     setState(() {
-      _rows.addAll(page.entries);
+      if (replace) {
+        _rows
+          ..clear()
+          ..addAll(page.entries);
+        _listEpoch++;
+        _replacing = false;
+      } else {
+        _rows.addAll(page.entries);
+      }
       _more = page.hasMore;
+      _showSpinner = false;
     });
   }
 
@@ -91,6 +154,11 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
     } finally {
       if (mounted) setState(() => _removing = false);
     }
+  }
+
+  void _jump(int seq) {
+    if (_removing) return;
+    Navigator.pop(context, seq);
   }
 
   @override
@@ -161,7 +229,7 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
               ),
             ),
           ),
-          if (_keyword.isEmpty && _rows.isNotEmpty)
+          if (!_searching && _rows.isNotEmpty)
             AppHeaderAction(
               icon: FLucideIcons.trash2,
               tooltip: '清空记录',
@@ -186,7 +254,6 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
         color: colors.fill,
         child: TextField(
           controller: _search,
-          onChanged: _filter,
           textInputAction: TextInputAction.search,
           cursorColor: colors.action,
           style: TextStyle(fontSize: 15, color: colors.ink),
@@ -208,7 +275,7 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
               width: 42,
               height: 44,
             ),
-            suffixIcon: _keyword.isEmpty
+            suffixIcon: !_searching
                 ? null
                 : IconButton(
                     tooltip: '清除搜索',
@@ -219,7 +286,7 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
                     ),
                     onPressed: () {
                       _search.clear();
-                      _filter('');
+                      _scheduleFilter('', immediate: true);
                     },
                   ),
             suffixIconConstraints: const BoxConstraints.tightFor(
@@ -233,7 +300,7 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
   }
 
   Widget _list(bool canDelete) {
-    if (_rows.isEmpty && !_more) {
+    if (_rows.isEmpty && !_more && !_replacing) {
       return Center(
         child: SingleChildScrollView(
           child: Column(
@@ -254,11 +321,11 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
         ),
       );
     }
-    return ListView.builder(
-      key: ValueKey(_generation),
+    final list = ListView.builder(
+      key: ValueKey(_listEpoch),
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 16),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      itemCount: _rows.length + (_more ? 1 : 0),
+      itemCount: _rows.length + (_more && !_replacing ? 1 : 0),
       itemBuilder: (context, i) {
         if (i == _rows.length) {
           return AiHistoryLoader(
@@ -269,6 +336,9 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
         final row = _rows[i];
         final newDay =
             i == 0 || !DateUtils.isSameDay(row.time, _rows[i - 1].time);
+        final lastInDay =
+            i == _rows.length - 1 ||
+            !DateUtils.isSameDay(row.time, _rows[i + 1].time);
         return Column(
           key: ValueKey(row.seq),
           children: [
@@ -283,11 +353,40 @@ class _AiHistorySheetState extends State<AiHistorySheet> {
                   () => _expanded = _expanded == row.seq ? null : row.seq,
                 );
               },
+              onJump: () => _jump(row.seq),
               onDelete: canDelete ? () => _remove(row.seq) : null,
             ),
+            if (!lastInDay)
+              Divider(
+                height: 1,
+                thickness: 0.5,
+                indent: 10,
+                endIndent: 10,
+                color: context.colors.lineSoft,
+              ),
           ],
         );
       },
+    );
+    if (_rows.isEmpty && _more) {
+      return AiHistoryLoader(key: const ValueKey('history-first'), load: _load);
+    }
+    return Stack(
+      children: [
+        list,
+        if (_showSpinner)
+          const Positioned(
+            top: 8,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 1.8),
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -337,12 +436,14 @@ class _HistoryRow extends StatelessWidget {
     required this.keyword,
     required this.open,
     required this.onToggle,
+    required this.onJump,
     required this.onDelete,
   });
   final HistoryEntry row;
   final String keyword;
   final bool open;
   final VoidCallback onToggle;
+  final VoidCallback onJump;
   final VoidCallback? onDelete;
 
   Widget _line(
@@ -405,7 +506,8 @@ class _HistoryRow extends StatelessWidget {
     final colors = context.colors;
     final shape = context.radii.blockShape();
     final duration = context.motion(const Duration(milliseconds: 180));
-    final question = row.question.trim().isEmpty ? '图片消息' : row.question;
+    final display = historyTitle(row);
+    final question = display.title;
     final answer =
         plainAnswerText(row.answer) ??
         (row.answer.contains('<bills>')
@@ -437,6 +539,17 @@ class _HistoryRow extends StatelessWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        if (display.image) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(top: 3),
+                            child: Icon(
+                              FLucideIcons.image,
+                              size: 14,
+                              color: colors.muted,
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                        ],
                         Expanded(
                           child: _line(
                             context,
@@ -445,7 +558,7 @@ class _HistoryRow extends StatelessWidget {
                               color: colors.ink,
                               fontSize: 15,
                               height: 1.45,
-                              fontWeight: FontWeight.w500,
+                              fontWeight: FontWeight.w400,
                             ),
                             lines: open ? null : 1,
                           ),
@@ -457,19 +570,6 @@ class _HistoryRow extends StatelessWidget {
                             color: colors.muted,
                             fontSize: 12,
                             height: 1.8,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        AnimatedRotation(
-                          turns: open ? 0.5 : 0,
-                          duration: duration,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Icon(
-                              FLucideIcons.chevronDown,
-                              size: 14,
-                              color: colors.muted,
-                            ),
                           ),
                         ),
                       ],
@@ -501,22 +601,41 @@ class _HistoryRow extends StatelessWidget {
                     TextStyle(color: colors.ink, fontSize: 14, height: 1.65),
                   ),
                 ),
-              Align(
-                alignment: Alignment.centerRight,
-                child: AppButton(
-                  compact: true,
-                  variant: AppButtonVariant.ghost,
-                  accent: colors.danger,
-                  prefix: Icon(
-                    FLucideIcons.trash2,
-                    size: 14,
-                    color: colors.danger,
-                  ),
-                  onPress: onDelete,
-                  child: Text(
-                    '删除这轮对话',
-                    style: TextStyle(color: colors.danger, fontSize: 13),
-                  ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
+                child: Row(
+                  children: [
+                    AppButton(
+                      compact: true,
+                      variant: AppButtonVariant.ghost,
+                      prefix: Icon(
+                        FLucideIcons.locateFixed,
+                        size: 14,
+                        color: colors.action,
+                      ),
+                      onPress: onJump,
+                      child: Text(
+                        '查看原消息',
+                        style: TextStyle(color: colors.action, fontSize: 13),
+                      ),
+                    ),
+                    const Spacer(),
+                    AppButton(
+                      compact: true,
+                      variant: AppButtonVariant.ghost,
+                      accent: colors.danger,
+                      prefix: Icon(
+                        FLucideIcons.trash2,
+                        size: 14,
+                        color: colors.danger,
+                      ),
+                      onPress: onDelete,
+                      child: Text(
+                        '删除这轮对话',
+                        style: TextStyle(color: colors.danger, fontSize: 13),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

@@ -11,9 +11,11 @@ import '../../../shared/widgets/app_widgets.dart';
 import '../application/ai_context_usage.dart';
 import '../application/ai_entry.dart';
 import '../application/ai_platform.dart';
+import '../application/ai_quote.dart';
 import 'ai_chat_images.dart';
 import 'ai_context_usage_button.dart';
 import 'ai_platform_logo.dart';
+import 'ai_quote_pill.dart';
 
 /// 底部输入条。
 ///
@@ -47,17 +49,24 @@ class AiComposerBar extends StatefulWidget {
   final VoidCallback? onPickReasoning;
 
   @override
-  State<AiComposerBar> createState() => _AiComposerBarState();
+  State<AiComposerBar> createState() => AiComposerBarState();
 }
 
-class _AiComposerBarState extends State<AiComposerBar> {
+class AiComposerBarState extends State<AiComposerBar> {
   final TextEditingController _text = TextEditingController();
   final FocusNode _focus = FocusNode();
   final GlobalKey _fieldKey = GlobalKey();
   final List<FilePart> _attachments = [];
   String? _reference;
+  AiQuote? _quote;
   bool _typed = false;
   bool _entrySent = false;
+
+  void attachQuote(AiQuote quote) {
+    _quote = quote;
+    _focus.requestFocus();
+    _rebuild();
+  }
 
   @override
   void initState() {
@@ -81,13 +90,21 @@ class _AiComposerBarState extends State<AiComposerBar> {
   void _rebuild() {
     if (!mounted) return;
     widget.onDraftChanged?.call(
-      _reference != null || _attachments.isNotEmpty || _text.text.isNotEmpty,
+      _reference != null ||
+          _quote != null ||
+          _attachments.isNotEmpty ||
+          _text.text.isNotEmpty,
     );
     setState(() {});
   }
 
   bool get _expanded {
-    if (_focus.hasFocus || _attachments.isNotEmpty) return true;
+    if (_focus.hasFocus ||
+        _attachments.isNotEmpty ||
+        _reference != null ||
+        _quote != null) {
+      return true;
+    }
     if (widget.controller.messages.isEmpty && widget.onPickModel != null) {
       return true;
     }
@@ -109,21 +126,27 @@ class _AiComposerBarState extends State<AiComposerBar> {
     unawaited(HapticFeedback.lightImpact());
     final staged = List<FilePart>.of(_attachments);
     final referenced = _reference != null;
+    final quoted = _quote;
     final entry = _entrySent ? null : widget.entry;
     _entrySent = true;
     _typed = false;
     _attachments.clear();
     _reference = null;
+    _quote = null;
     _rebuild();
     _text.clear();
     unawaited(
       entry == null
-          ? widget.controller.sendText(question, attachments: staged)
+          ? widget.controller.sendText(
+              question,
+              attachments: [...staged, if (quoted != null) quoted.part],
+            )
           : entry.send(
               widget.controller,
               text: question,
               files: staged,
               includeReference: referenced,
+              quote: quoted?.part,
             ),
     );
   }
@@ -168,33 +191,6 @@ class _AiComposerBarState extends State<AiComposerBar> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (_reference != null)
-                Row(
-                  children: [
-                    const SizedBox(width: 6),
-                    Icon(FLucideIcons.link, size: 14, color: colors.muted),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Tooltip(
-                        message: _reference!,
-                        child: Text(
-                          _reference!,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: colors.muted),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: '移除引用',
-                      onPressed: () {
-                        _reference = null;
-                        _rebuild();
-                      },
-                      icon: const Icon(Icons.close, size: 17),
-                    ),
-                  ],
-                ),
               if (_attachments.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(bottom: 8),
@@ -233,6 +229,7 @@ class _AiComposerBarState extends State<AiComposerBar> {
                             mainAxisSize: MainAxisSize.min,
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              ..._contextPills(),
                               Flexible(
                                 child: Padding(
                                   padding: const EdgeInsets.fromLTRB(
@@ -292,24 +289,31 @@ class _AiComposerBarState extends State<AiComposerBar> {
                               ),
                             ],
                           )
-                        : Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              _attachButton(),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsetsDirectional.only(
-                                    start: 6,
+                              ..._contextPills(),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.center,
+                                children: [
+                                  _attachButton(),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsetsDirectional.only(
+                                        start: 6,
+                                      ),
+                                      child: _field(expanded: false),
+                                    ),
                                   ),
-                                  child: _field(expanded: false),
-                                ),
-                              ),
-                              ?usageButton,
-                              _SendButton(
-                                busy: busy,
-                                enabled: busy || canSend,
-                                onSend: _send,
-                                onStop: _stop,
+                                  ?usageButton,
+                                  _SendButton(
+                                    busy: busy,
+                                    enabled: busy || canSend,
+                                    onSend: _send,
+                                    onStop: _stop,
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -321,6 +325,38 @@ class _AiComposerBarState extends State<AiComposerBar> {
         );
       },
     );
+  }
+
+  List<Widget> _contextPills() {
+    if (_reference == null && _quote == null) return const [];
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 6),
+        child: Column(
+          children: [
+            if (_reference != null)
+              AiContextPill(
+                text: _reference!,
+                onDismiss: () {
+                  _reference = null;
+                  _rebuild();
+                },
+              ),
+            if (_reference != null && _quote != null) const SizedBox(height: 6),
+            if (_quote != null)
+              AiQuotePill(
+                text: _quote!.preview,
+                icon: FLucideIcons.quote,
+                dismissTooltip: '取消引用',
+                onDismiss: () {
+                  _quote = null;
+                  _rebuild();
+                },
+              ),
+          ],
+        ),
+      ),
+    ];
   }
 
   Widget _field({required bool expanded}) {

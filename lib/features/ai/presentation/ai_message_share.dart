@@ -8,25 +8,29 @@ import '../../../core/theme/app_theme.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../application/ai_message_share.dart';
 
-enum _Action { copy, share }
+enum _Action { copy, quote, share }
 
 class AiUserActions extends StatelessWidget {
   const AiUserActions({
     super.key,
     required this.message,
     required this.onShare,
+    required this.onQuote,
     required this.child,
   });
 
   final AiMessage message;
   final VoidCallback onShare;
+  final VoidCallback onQuote;
   final Widget child;
 
   @override
   Widget build(BuildContext context) {
     if (message.role != AiRole.user ||
-        message.status == AiMessageStatus.streaming ||
-        !userMessageIsShareable(message)) {
+        message.status == AiMessageStatus.streaming) {
+      return child;
+    }
+    if (!userMessageIsShareable(message) && message.text.trim().isEmpty) {
       return child;
     }
     return GestureDetector(onLongPress: () => _open(context), child: child);
@@ -78,6 +82,13 @@ class AiUserActions extends StatelessWidget {
                       color: colors.lineSoft,
                     ),
                   ],
+                  _item(menu, _Action.quote, FLucideIcons.quote, '引用'),
+                  Divider(
+                    height: 1,
+                    indent: 16,
+                    endIndent: 16,
+                    color: colors.lineSoft,
+                  ),
                   _item(menu, _Action.share, FLucideIcons.share, '分享'),
                 ],
               ),
@@ -88,6 +99,7 @@ class AiUserActions extends StatelessWidget {
     );
     if (!context.mounted) return;
     if (choice == _Action.share) onShare();
+    if (choice == _Action.quote) onQuote();
     if (choice == _Action.copy && text != null) {
       try {
         await Clipboard.setData(ClipboardData(text: text));
