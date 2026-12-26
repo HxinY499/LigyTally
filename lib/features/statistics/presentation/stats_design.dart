@@ -251,29 +251,6 @@ class StatsTokens {
     color: textMuted,
   );
 
-  /// Hero 卡主数字。
-  ///
-  /// 字号取 [AppText.moneyXl]，和明细页月度摘要卡**同一档**——两张卡是同一个
-  /// 视觉元素在两屏上的两次出现，此前一处 38 一处 40，切 Tab 时那个数字会
-  /// 悄悄变一档大小。两处都套在 [FittedBox] 里，位数多时各自缩放。
-  TextStyle get heroAmount => AppText.money(
-    AppText.moneyXl,
-    color: onHeroPrimary,
-    weight: FontWeight.w700,
-    height: 1.08,
-  );
-
-  /// Hero 卡次级数字（收入 / 净收支 / 日均）。
-  ///
-  /// 16 而不是 [AppText.moneyMd]（20）：这张卡的次级数字是**三列**
-  /// （明细页那张只有两列），20 在窄屏上会把「净收支」挤到换行。
-  TextStyle get heroMini => AppText.money(
-    16,
-    color: onHeroPrimary,
-    weight: FontWeight.w600,
-    height: 1.2,
-  );
-
   /// Hero 卡标签。
   TextStyle get heroLabel => TextStyle(
     fontSize: 12,
@@ -295,7 +272,7 @@ class StatsTokens {
   TextStyle get axisLabel => TextStyle(
     fontSize: 10,
     height: 1.2,
-    fontWeight: FontWeight.w500,
+    fontWeight: FontWeight.w400,
     color: textMuted,
   );
 

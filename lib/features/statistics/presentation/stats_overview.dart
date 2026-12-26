@@ -7,6 +7,7 @@ import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
+import '../../../shared/widgets/hero_money.dart';
 import '../../../shared/widgets/hero_surface.dart';
 import 'stats_design.dart';
 import 'statistics_window.dart';
@@ -148,6 +149,16 @@ class StatsOverviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final stats = StatsTokens.of(context);
     final summary = current;
+    final skin = context.colors.hero;
+    Widget amount(int cents, {bool signed = false, bool main = false}) =>
+        HeroMoney(
+          hero: skin,
+          cents: cents,
+          grouped: grouped,
+          signed: signed,
+          size: main ? AppText.moneyXl : 16,
+          weight: main ? FontWeight.w700 : FontWeight.w600,
+        );
     final canGoForward = !window.includesToday;
     final elapsed = window.elapsedDayCount;
 
@@ -189,11 +200,18 @@ class StatsOverviewCard extends StatelessWidget {
                   ),
                 if (summary != null) ...[
                   const SizedBox(width: 8),
-                  _DeltaBadge(
-                    window: window,
-                    grouped: grouped,
-                    currentCents: summary.expenseCents,
-                    previousCents: previous?.expenseCents,
+                  Expanded(
+                    flex: 2,
+                    child: FittedBox(
+                      alignment: Alignment.centerRight,
+                      fit: BoxFit.scaleDown,
+                      child: _DeltaBadge(
+                        window: window,
+                        grouped: grouped,
+                        currentCents: summary.expenseCents,
+                        previousCents: previous?.expenseCents,
+                      ),
+                    ),
                   ),
                 ],
               ],
@@ -208,11 +226,7 @@ class StatsOverviewCard extends StatelessWidget {
             FittedBox(
               fit: BoxFit.scaleDown,
               alignment: Alignment.centerLeft,
-              child: Text(
-                _heroMoney(summary.expenseCents, grouped: grouped),
-                maxLines: 1,
-                style: stats.heroAmount,
-              ),
+              child: amount(summary.expenseCents, main: true),
             ),
           Divider(height: 30, thickness: 0, color: stats.onHeroDivider),
           Row(
@@ -221,9 +235,7 @@ class StatsOverviewCard extends StatelessWidget {
               Expanded(
                 child: _HeroMiniStat(
                   label: '本期收入',
-                  value: summary == null
-                      ? null
-                      : _heroMoney(summary.incomeCents, grouped: grouped),
+                  value: summary == null ? null : amount(summary.incomeCents),
                 ),
               ),
               const SizedBox(width: 12),
@@ -232,11 +244,7 @@ class StatsOverviewCard extends StatelessWidget {
                   label: '净收支',
                   value: summary == null
                       ? null
-                      : _heroMoney(
-                          summary.netCents,
-                          grouped: grouped,
-                          signed: true,
-                        ),
+                      : amount(summary.netCents, signed: true),
                 ),
               ),
               const SizedBox(width: 12),
@@ -249,11 +257,8 @@ class StatsOverviewCard extends StatelessWidget {
                   value: summary == null
                       ? null
                       : elapsed == 0
-                      ? '—'
-                      : _heroMoney(
-                          summary.expenseCents ~/ elapsed,
-                          grouped: grouped,
-                        ),
+                      ? Text('—', style: stats.heroLabel)
+                      : amount(summary.expenseCents ~/ elapsed),
                 ),
               ),
             ],
@@ -300,12 +305,6 @@ String _footnote(LedgerSummary summary, int elapsed, bool isPartial) {
       '共 ${summary.entryCount} 笔 · ${isPartial ? '已过' : '跨'} $elapsed 天';
   final blank = elapsed - summary.activeDayCount;
   return blank > 0 ? '$head · $blank 天无记录' : head;
-}
-
-/// Hero 卡内的金额：不带 `¥`，让大数字更干净（卡内已有「支出」语义）。
-String _heroMoney(int cents, {required bool grouped, bool signed = false}) {
-  final text = formatMoney(cents, signed: signed, grouped: grouped);
-  return text.replaceFirst('¥', '');
 }
 
 /// 区间切换条：左右箭头 + 中间可点的区间文案。
@@ -449,17 +448,12 @@ class _DeltaBadgeState extends State<_DeltaBadge>
     final diff = widget.currentCents - previousCents;
     final Widget shell;
     if (previousCents == 0) {
-      final text = widget.currentCents == 0
-          ? '$previousLabel 持平'
-          : '$previousLabel 新增';
       shell = _BadgeShell(
-        icon: widget.currentCents == 0
-            ? FLucideIcons.minus
-            : FLucideIcons.arrowUp,
-        text: text,
-        color: widget.currentCents == 0
-            ? stats.onHeroSecondary
-            : stats.onHeroDeltaUp,
+        icon: FLucideIcons.minus,
+        text: widget.currentCents == 0
+            ? '两期均无支出'
+            : _noPreviousSpend(previousLabel),
+        color: stats.onHeroSecondary,
       );
     } else if (diff == 0) {
       shell = _BadgeShell(
@@ -611,6 +605,8 @@ class _ExplainLine extends StatelessWidget {
   }
 }
 
+String _noPreviousSpend(String label) => '${label.replaceFirst('较', '')}无支出';
+
 String _explainTitle({
   required String label,
   required int currentCents,
@@ -618,7 +614,7 @@ String _explainTitle({
   required int diff,
 }) {
   if (previousCents == 0) {
-    return currentCents == 0 ? '$label 持平' : '$label 新增';
+    return currentCents == 0 ? '两期均无支出' : _noPreviousSpend(label);
   }
   if (diff == 0) return '$label 持平';
   final percent = diff.abs() / previousCents * 100;
@@ -692,7 +688,7 @@ class _HeroMiniStat extends StatelessWidget {
   final String label;
 
   /// null 表示加载中。
-  final String? value;
+  final Widget? value;
 
   @override
   Widget build(BuildContext context) {
@@ -708,7 +704,7 @@ class _HeroMiniStat extends StatelessWidget {
           FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: Text(value!, maxLines: 1, style: stats.heroMini),
+            child: value!,
           ),
       ],
     );

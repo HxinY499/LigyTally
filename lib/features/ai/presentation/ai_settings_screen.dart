@@ -414,7 +414,7 @@ class _ErrorCard extends StatelessWidget {
               Text(message, style: TextStyle(color: context.colors.danger)),
               const SizedBox(height: 12),
               AppButton(
-                variant: AppButtonVariant.outline,
+                variant: AppButtonVariant.secondary,
                 onPress: onRetry,
                 child: const Text('重试'),
               ),

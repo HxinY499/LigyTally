@@ -269,16 +269,9 @@ class _AiComposerBarState extends State<AiComposerBar> {
                                   ),
                                   ?usageButton,
                                   if (sharing && !busy)
-                                    FilledButton(
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: colors.action,
-                                        foregroundColor: colors.onAction,
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                        ),
-                                        minimumSize: const Size(0, 38),
-                                      ),
-                                      onPressed:
+                                    AppButton(
+                                      compact: true,
+                                      onPress:
                                           modelAcceptsImages(widget.model ?? '')
                                           ? _send
                                           : widget.onPickModel,

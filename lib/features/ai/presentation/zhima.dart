@@ -14,7 +14,7 @@ const _directory = 'assets/branding/zhima';
 class ZhimaHeading extends StatelessWidget {
   const ZhimaHeading._(this._image, this.title);
 
-  const ZhimaHeading.setup() : this._('day', '先配置 API Key');
+  const ZhimaHeading.setup() : this._('day', '你好，我是芝麻');
 
   factory ZhimaHeading.forHour(int hour) => switch (hour) {
     >= 6 && < 10 => const ZhimaHeading._('morning', '早上好'),

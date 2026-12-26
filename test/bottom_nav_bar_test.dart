@@ -9,6 +9,7 @@ import 'package:ligy_tally/core/appearance/appearance.dart';
 import 'package:ligy_tally/core/database/app_database.dart';
 import 'package:ligy_tally/core/preferences/summary_notifications.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
+import 'package:ligy_tally/core/utils/ledger_date.dart';
 import 'package:ligy_tally/features/ai/presentation/zhima.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
 import 'package:ligy_tally/shared/widgets/app_page_header.dart';
@@ -160,13 +161,79 @@ void main() {
     }
 
     expect(inNav(find.byIcon(FLucideIcons.sparkles)), findsNothing);
-    expect(inNav(find.byType(ColorFiltered)), findsNothing);
+    expect(inNav(find.byType(ColorFiltered)), findsOneWidget);
     expect(tester.widget<Image>(image).color, isNull);
     expect(tester.takeException(), isNull);
   }
 
   Color labelColor(WidgetTester tester, String label) =>
       tester.widget<Text>(labelOf(label)).style!.color!;
+
+  testWidgets('滚动时收起模板区，浮钮高度不变，反向滚动恢复', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    tester.view.padding = const FakeViewPadding(bottom: 34);
+    tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+    addTearDown(tester.view.reset);
+
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(shares, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(shares, null));
+
+    final database = AppDatabase.forTesting(NativeDatabase.memory());
+    addTearDown(database.close);
+
+    final forui = buildForuiTheme();
+    final now = DateTime.now();
+    for (var i = 0; i < 16; i++) {
+      final stamp = now.millisecondsSinceEpoch - i;
+      await database.saveTransaction(
+        entry: TransactionsCompanion.insert(
+          id: 'dock-$i',
+          kind: 0,
+          amountCents: 100,
+          categoryId: 'expense_food',
+          accountingDate: dateKey(now),
+          occurredAt: stamp,
+          createdAt: stamp,
+          updatedAt: stamp,
+        ),
+        newImages: const [],
+        removedImageIds: const {},
+      );
+    }
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(database)],
+        child: MaterialApp(
+          theme: buildMaterialTheme(Brightness.light),
+          builder: (context, child) => FTheme(
+            data: forui,
+            child: FToaster(child: child!),
+          ),
+          home: const HomeShell(),
+        ),
+      ),
+    );
+    await frames(tester);
+
+    final dock = find.byKey(const ValueKey('ledger-add-dock'));
+    final full = tester.getSize(dock);
+    expect(full.height, 52);
+    expect(full.width, greaterThan(100));
+    expect(find.byTooltip('模板记账'), findsOneWidget);
+    await tester.dragFrom(const Offset(200, 520), const Offset(0, -180));
+    await frames(tester);
+    expect(tester.getSize(dock), const Size.square(52));
+    expect(find.byTooltip('模板记账'), findsNothing);
+    expect(find.bySemanticsLabel('记一笔'), findsOneWidget);
+    await tester.dragFrom(const Offset(200, 320), const Offset(0, 120));
+    await frames(tester);
+    expect(tester.getSize(dock), full);
+    expect(find.byTooltip('模板记账'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
 
   testWidgets('第三个 tab 是稳定的芝麻头像，两种底栏都不溢出', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -230,9 +297,18 @@ void main() {
     expect(labelColor(tester, '明细'), colors.action);
     expect(labelColor(tester, '芝麻'), colors.muted);
 
+    final muted = tester
+        .widget<ColorFiltered>(inNav(find.byType(ColorFiltered)))
+        .colorFilter;
     await tester.tap(labelOf('芝麻'));
     await frames(tester);
     expect(labelColor(tester, '芝麻'), colors.action);
+    expect(
+      tester
+          .widget<ColorFiltered>(inNav(find.byType(ColorFiltered)))
+          .colorFilter,
+      isNot(muted),
+    );
     expect(labelColor(tester, '明细'), colors.muted);
     expect(tester.widget<Image>(inNav(find.byType(Image))).color, isNull);
     expect(tester.state(mark), same(iconState));

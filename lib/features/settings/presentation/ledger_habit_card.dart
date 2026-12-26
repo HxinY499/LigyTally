@@ -6,6 +6,7 @@ import '../../../core/theme/app_density.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/ledger_date.dart';
 import '../../ledger/application/providers.dart';
+import '../../ai/presentation/zhima.dart';
 
 /// 设置页顶部的记账习惯块：已连续记账 / 总记账天数 / 记账总笔数。
 ///
@@ -27,25 +28,74 @@ class LedgerHabitCard extends ConsumerWidget {
       child: Padding(
         padding: EdgeInsets.symmetric(
           horizontal: 16,
-          vertical: density.space(14),
+          vertical: density.space(17),
         ),
         child: StreamBuilder<LedgerHabit>(
           stream: database.watchLedgerHabit(),
           builder: (context, snapshot) {
             final habit = snapshot.data;
-            return Row(
+            final streak = habit?.streakDays ?? 0;
+            final milestone =
+                habit?.entryCount == 1 || {7, 30, 100, 365}.contains(streak);
+            final divider = SizedBox(
+              height: 26,
+              child: VerticalDivider(
+                width: 1,
+                thickness: .6,
+                color: colors.lineSoft,
+              ),
+            );
+            return Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                _HabitCell(label: '已连续记账', value: habit?.streakDays, unit: '天'),
-                _HabitCell(
-                  label: '总记账天数',
-                  value: habit?.activeDayCount,
-                  unit: '天',
+                Row(
+                  children: [
+                    _HabitCell(
+                      label: '已连续记账',
+                      value: habit?.streakDays,
+                      unit: '天',
+                    ),
+                    divider,
+                    _HabitCell(
+                      label: '总记账天数',
+                      value: habit?.activeDayCount,
+                      unit: '天',
+                    ),
+                    divider,
+                    _HabitCell(
+                      label: '记账总笔数',
+                      value: habit?.entryCount,
+                      unit: '笔',
+                    ),
+                  ],
                 ),
-                _HabitCell(
-                  label: '记账总笔数',
-                  value: habit?.entryCount,
-                  unit: '笔',
-                ),
+                if (milestone) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        ZhimaAvatar.saved.asset,
+                        width: 30,
+                        height: 30,
+                        excludeFromSemantics: true,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          habit?.entryCount == 1
+                              ? '第一笔账，记好啦'
+                              : '连续记账 $streak 天啦',
+                          style: TextStyle(
+                            color: colors.action,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             );
           },
@@ -56,7 +106,11 @@ class LedgerHabitCard extends ConsumerWidget {
 }
 
 class _HabitCell extends StatelessWidget {
-  const _HabitCell({required this.label, required this.value, required this.unit});
+  const _HabitCell({
+    required this.label,
+    required this.value,
+    required this.unit,
+  });
 
   final String label;
 
@@ -75,26 +129,29 @@ class _HabitCell extends StatelessWidget {
             style: TextStyle(fontSize: 12, color: colors.muted, height: 1.3),
           ),
           const SizedBox(height: 3),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(
-                  text: value == null ? '—' : formatCount(value!),
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: value == null ? colors.inactive : colors.ink,
-                    height: 1.2,
-                  ),
-                ),
-                if (value != null)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text.rich(
+              TextSpan(
+                children: [
                   TextSpan(
-                    text: ' $unit',
-                    style: TextStyle(fontSize: 12, color: colors.muted),
+                    text: value == null ? '—' : formatCount(value!),
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: value == null ? colors.inactive : colors.ink,
+                      height: 1.2,
+                    ),
                   ),
-              ],
+                  if (value != null)
+                    TextSpan(
+                      text: ' $unit',
+                      style: TextStyle(fontSize: 12, color: colors.muted),
+                    ),
+                ],
+              ),
+              maxLines: 1,
             ),
-            maxLines: 1,
           ),
         ],
       ),

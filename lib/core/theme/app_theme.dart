@@ -104,9 +104,9 @@ class AppColors extends ThemeExtension<AppColors> {
     fill: Color(0xFFF0F3F3),
     primary: Color(0xFF5190F2),
     primarySoft: Color(0xFFE3EDFD),
-    expense: Color(0xFFB74739),
+    expense: Color(0xFFAA493F),
     expenseSoft: Color(0xFFFCF1EF),
-    income: Color(0xFF197458),
+    income: Color(0xFF246F58),
     incomeSoft: Color(0xFFEBF6F2),
     danger: Color(0xFFBC3E32),
     dangerSoft: Color(0xFFF8E8E4),
@@ -140,9 +140,9 @@ class AppColors extends ThemeExtension<AppColors> {
     fill: Color(0xFF262E2C),
     primary: Color(0xFF6FA5F5),
     primarySoft: Color(0xFF1E2C41),
-    expense: Color(0xFFF19786),
+    expense: Color(0xFFE99B8D),
     expenseSoft: Color(0xFF342827),
-    income: Color(0xFF79D4B2),
+    income: Color(0xFF82CDB1),
     incomeSoft: Color(0xFF1C302A),
     danger: Color(0xFFEC7C64),
     dangerSoft: Color(0xFF37231F),
@@ -558,14 +558,14 @@ class AppColors extends ThemeExtension<AppColors> {
 /// 色值用带蓝的深灰 `#101828` 而不是纯黑——纯黑阴影在浅灰底上会发脏，
 /// 略带冷色调更接近真实环境光。
 const _shadowCardLight = [
-  BoxShadow(color: Color(0x08101828), offset: Offset(0, 1), blurRadius: 2),
-  BoxShadow(color: Color(0x07101828), offset: Offset(0, 4), blurRadius: 14),
+  BoxShadow(color: Color(0x05101828), offset: Offset(0, 1), blurRadius: 2),
+  BoxShadow(color: Color(0x04101828), offset: Offset(0, 4), blurRadius: 14),
 ];
 
 /// 深色下提高近层阴影的对比度，保留卡片边界。
 const _shadowCardDark = [
-  BoxShadow(color: Color(0x24000000), offset: Offset(0, 1), blurRadius: 2),
-  BoxShadow(color: Color(0x29000000), offset: Offset(0, 4), blurRadius: 14),
+  BoxShadow(color: Color(0x14000000), offset: Offset(0, 1), blurRadius: 2),
+  BoxShadow(color: Color(0x10000000), offset: Offset(0, 4), blurRadius: 14),
 ];
 
 /// Hero 卡的手挑色停（默认蓝）。见 [AppColors.heroGradient]。
@@ -586,14 +586,14 @@ const _heroGradientDark = LinearGradient(
 );
 
 const _shadowHeroPrimaryLight = [
-  BoxShadow(color: Color(0x195190F2), offset: Offset(0, 5), blurRadius: 16),
-  BoxShadow(color: Color(0x105190F2), offset: Offset(0, 1), blurRadius: 3),
+  BoxShadow(color: Color(0x105190F2), offset: Offset(0, 3), blurRadius: 16),
+  BoxShadow(color: Color(0x085190F2), offset: Offset(0, 1), blurRadius: 3),
 ];
 
 /// 深色下彩色光晕要收一半：深底上的高饱和光晕会糊成一团发光的雾。
 const _shadowHeroPrimaryDark = [
-  BoxShadow(color: Color(0x0D6FA5F5), offset: Offset(0, 5), blurRadius: 16),
-  BoxShadow(color: Color(0x086FA5F5), offset: Offset(0, 1), blurRadius: 3),
+  BoxShadow(color: Color(0x076FA5F5), offset: Offset(0, 2), blurRadius: 16),
+  BoxShadow(color: Color(0x046FA5F5), offset: Offset(0, 1), blurRadius: 3),
 ];
 
 /// 取色板 / 圆角阶梯的终端写法：`context.colors.ink`、`context.radii.card`。

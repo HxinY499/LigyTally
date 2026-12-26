@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -17,6 +18,7 @@ import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../../shared/widgets/image_backdrop.dart';
 import '../../../shared/widgets/summary_band.dart';
+import '../../ai/presentation/zhima.dart';
 import '../application/providers.dart';
 import 'calendar_screen.dart';
 import 'month_picker.dart';
@@ -215,6 +217,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
       await ref.read(ledgerServiceProvider).deleteAll(chosen);
       if (!mounted) return;
       _exitSelect();
+      HapticFeedback.lightImpact();
       showAppToast(
         context,
         message: '已删除 ${chosen.length} 条账单',
@@ -232,7 +235,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     }
   }
 
-  // 长按弹强确认框（共享的 showAppConfirmDialog：红描边胶囊「确定」+「取消」）。
+  // 长按单条记录时先确认再删除。
   Future<void> _confirmDelete(LedgerItem item) async {
     final confirmed = await showAppConfirmDialog(
       context,
@@ -241,6 +244,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     if (!confirmed || !mounted) return;
     try {
       await ref.read(ledgerServiceProvider).delete(item);
+      HapticFeedback.lightImpact();
     } catch (error) {
       if (mounted) {
         showAppToast(
@@ -377,82 +381,104 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                       _visibleItems = items;
                       _pruneSelection(items);
                       final day = _calendarDay;
-                      if (items.isEmpty && day == null) {
-                        return SliverToBoxAdapter(
-                          child: _MessageState(
-                            icon: keyword.isEmpty
-                                ? FLucideIcons.receipt
-                                : FLucideIcons.searchX,
-                            title: keyword.isEmpty ? '这个月还没有记录' : '没有匹配的账单',
-                            detail: keyword.isEmpty
-                                ? '点下方「记一笔」开始记录'
-                                : '换一个关键词再试',
-                          ),
-                        );
-                      }
-                      final groups = <String, List<LedgerItem>>{};
-                      for (final item in items) {
-                        groups
-                            .putIfAbsent(
-                              item.transaction.accountingDate,
-                              () => [],
-                            )
-                            .add(item);
-                      }
-                      if (day != null && _pendingReveal) {
-                        _pendingReveal = false;
-                        _revealDay(day);
-                      }
-                      final entries = groups.entries.toList();
-                      if (day != null && !groups.containsKey(day)) {
-                        final index = entries.indexWhere(
-                          (entry) => entry.key.compareTo(day) < 0,
-                        );
-                        entries.insert(
-                          index < 0 ? entries.length : index,
-                          MapEntry(day, const []),
-                        );
-                      }
-                      return SliverPadding(
-                        // 84 避开「记一笔」按钮，再留出底栏和系统安全区。
-                        padding: EdgeInsets.fromLTRB(
-                          16,
-                          10,
-                          16,
-                          84 + MediaQuery.paddingOf(context).bottom,
-                        ),
-                        sliver: SliverList.builder(
-                          itemCount: entries.length,
-                          itemBuilder: (context, index) {
-                            final group = entries[index];
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: _DayCard(
-                                headerKey: group.key == day ? _dayAnchor : null,
-                                day: dateFromKey(group.key),
-                                items: group.value,
-                                imagePaths: imagePaths,
-                                selecting: _selecting,
-                                selectedIds: _selected,
-                                onTapHeader: _selecting
-                                    ? null
-                                    : () => _addTransactionForDay(
-                                        dateFromKey(group.key),
-                                      ),
-                                onTapItem: _selecting
-                                    ? (item) =>
-                                          _toggleSelected(item.transaction.id)
-                                    : _edit,
-                                onLongPressItem: _selecting
-                                    ? null
-                                    : (item) {
-                                        HapticFeedback.mediumImpact();
-                                        _confirmDelete(item);
-                                      },
+                      return _LedgerChanges(
+                        key: ValueKey(keyword),
+                        items: items,
+                        builder: (display, added, removed) {
+                          if (display.isEmpty && day == null) {
+                            return SliverToBoxAdapter(
+                              child: _MessageState(
+                                icon: keyword.isEmpty
+                                    ? FLucideIcons.receipt
+                                    : FLucideIcons.searchX,
+                                title: keyword.isEmpty ? '这个月还没有记录' : '没有匹配的账单',
+                                detail: keyword.isEmpty
+                                    ? '点下方「记一笔」开始记录'
+                                    : '换一个关键词再试',
                               ),
                             );
-                          },
-                        ),
+                          }
+                          final groups = <String, List<LedgerItem>>{};
+                          for (final item in display) {
+                            groups
+                                .putIfAbsent(
+                                  item.transaction.accountingDate,
+                                  () => [],
+                                )
+                                .add(item);
+                          }
+                          if (day != null && _pendingReveal) {
+                            _pendingReveal = false;
+                            _revealDay(day);
+                          }
+                          final entries = groups.entries.toList();
+                          if (day != null && !groups.containsKey(day)) {
+                            final index = entries.indexWhere(
+                              (entry) => entry.key.compareTo(day) < 0,
+                            );
+                            entries.insert(
+                              index < 0 ? entries.length : index,
+                              MapEntry(day, const []),
+                            );
+                          }
+                          return SliverPadding(
+                            // 84 避开「记一笔」按钮，再留出底栏和系统安全区。
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              10,
+                              16,
+                              84 + MediaQuery.paddingOf(context).bottom,
+                            ),
+                            sliver: SliverList.builder(
+                              itemCount: entries.length,
+                              itemBuilder: (context, index) {
+                                final group = entries[index];
+                                final gone =
+                                    group.key != day &&
+                                    group.value.isNotEmpty &&
+                                    group.value.every(
+                                      (item) =>
+                                          removed.contains(item.transaction.id),
+                                    );
+                                return _ExitLedgerItem(
+                                  key: ValueKey(group.key),
+                                  removing: gone,
+                                  child: Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: _DayCard(
+                                      headerKey: group.key == day
+                                          ? _dayAnchor
+                                          : null,
+                                      day: dateFromKey(group.key),
+                                      items: group.value,
+                                      removed: gone ? const {} : removed,
+                                      added: added,
+                                      imagePaths: imagePaths,
+                                      selecting: _selecting,
+                                      selectedIds: _selected,
+                                      onTapHeader: _selecting
+                                          ? null
+                                          : () => _addTransactionForDay(
+                                              dateFromKey(group.key),
+                                            ),
+                                      onTapItem: _selecting
+                                          ? (item) => _toggleSelected(
+                                              item.transaction.id,
+                                            )
+                                          : _edit,
+                                      onLongPressItem: _selecting
+                                          ? null
+                                          : (item) {
+                                              HapticFeedback.mediumImpact();
+                                              _confirmDelete(item);
+                                            },
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          );
+                        },
                       );
                     },
                   );
@@ -676,27 +702,10 @@ class _BatchDeleteBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Material(
-      elevation: 3,
-      color: enabled ? colors.danger : colors.fill,
-      shadowColor: Colors.black.withValues(alpha: 0.28),
-      borderRadius: context.radii.sheetAll,
-      child: FilledButton(
-        onPressed: enabled ? onDelete : null,
-        style: FilledButton.styleFrom(
-          backgroundColor: colors.danger,
-          foregroundColor: colors.isDark ? colors.canvasBase : Colors.white,
-          disabledBackgroundColor: colors.fill,
-          disabledForegroundColor: colors.inactive,
-          padding: const EdgeInsets.symmetric(vertical: 13),
-          shape: RoundedRectangleBorder(borderRadius: context.radii.sheetAll),
-        ),
-        child: const Text(
-          '删除',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-        ),
-      ),
+    return AppButton(
+      variant: AppButtonVariant.destructive,
+      onPress: enabled ? onDelete : null,
+      child: const Text('删除'),
     );
   }
 }
@@ -708,6 +717,8 @@ class _DayCard extends ConsumerWidget {
     this.headerKey,
     required this.day,
     required this.items,
+    required this.added,
+    required this.removed,
     required this.imagePaths,
     required this.selecting,
     required this.selectedIds,
@@ -718,6 +729,7 @@ class _DayCard extends ConsumerWidget {
 
   final DateTime day;
   final List<LedgerItem> items;
+  final Set<String> added, removed;
 
   /// 账单 id → 首图缩略图相对路径，没有图的账单不在表里。
   final Map<String, String> imagePaths;
@@ -734,10 +746,18 @@ class _DayCard extends ConsumerWidget {
     final colors = context.colors;
     final grouped = ref.watch(moneyGroupedProvider);
     final expense = items
-        .where((item) => item.transaction.kind == 0)
+        .where(
+          (item) =>
+              !removed.contains(item.transaction.id) &&
+              item.transaction.kind == 0,
+        )
         .fold<int>(0, (sum, item) => sum + item.transaction.amountCents);
     final income = items
-        .where((item) => item.transaction.kind == 1)
+        .where(
+          (item) =>
+              !removed.contains(item.transaction.id) &&
+              item.transaction.kind == 1,
+        )
         .fold<int>(0, (sum, item) => sum + item.transaction.amountCents);
     final today = dateOnly(DateTime.now());
     final yesterday = dateOnly(today.subtract(const Duration(days: 1)));
@@ -784,7 +804,7 @@ class _DayCard extends ConsumerWidget {
               splashColor: colors.ripple,
               hoverColor: colors.ripple,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(18, 14, 18, 8),
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 7),
                 child: Row(
                   children: [
                     _SelectCheckSlot(selecting: selecting, showIcon: false),
@@ -799,7 +819,13 @@ class _DayCard extends ConsumerWidget {
                     const SizedBox(width: 8),
                     Text(
                       suffix,
-                      style: TextStyle(fontSize: 12, color: colors.muted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: day == today ? colors.action : colors.muted,
+                        fontWeight: day == today
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -833,27 +859,44 @@ class _DayCard extends ConsumerWidget {
                 trailing: onTapHeader == null ? null : const Text('补记'),
                 onTap: onTapHeader,
               ),
-            for (var index = 0; index < items.length; index++) ...[
-              if (index > 0)
-                Divider(
-                  height: 1,
-                  thickness: 0.6,
-                  indent: 18 + CategoryIconBadge.large + 12,
-                  endIndent: 18,
-                  color: colors.lineSoft,
+            for (var index = 0; index < items.length; index++)
+              _ExitLedgerItem(
+                key: ValueKey(items[index].transaction.id),
+                removing: removed.contains(items[index].transaction.id),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (index > 0)
+                      Divider(
+                        height: 1,
+                        thickness: 0.5,
+                        indent:
+                            18 +
+                            CategoryIconBadge.large +
+                            12 +
+                            (selecting
+                                ? _kSelectCheckGap + _kSelectCheckSize
+                                : 0),
+                        endIndent: 18,
+                        color: colors.lineSoft,
+                      ),
+                    _LedgerRow(
+                      item: items[index],
+                      fresh: added.contains(items[index].transaction.id),
+                      grouped: grouped,
+                      imagePath: imagePaths[items[index].transaction.id],
+                      selecting: selecting,
+                      selected: selectedIds.contains(
+                        items[index].transaction.id,
+                      ),
+                      onTap: () => onTapItem(items[index]),
+                      onLongPress: onLongPressItem == null
+                          ? null
+                          : () => onLongPressItem!(items[index]),
+                    ),
+                  ],
                 ),
-              _LedgerRow(
-                item: items[index],
-                grouped: grouped,
-                imagePath: imagePaths[items[index].transaction.id],
-                selecting: selecting,
-                selected: selectedIds.contains(items[index].transaction.id),
-                onTap: () => onTapItem(items[index]),
-                onLongPress: onLongPressItem == null
-                    ? null
-                    : () => onLongPressItem!(items[index]),
               ),
-            ],
           ],
         ),
       ),
@@ -864,6 +907,7 @@ class _DayCard extends ConsumerWidget {
 class _LedgerRow extends StatelessWidget {
   const _LedgerRow({
     required this.item,
+    required this.fresh,
     required this.grouped,
     required this.imagePath,
     required this.selecting,
@@ -873,6 +917,7 @@ class _LedgerRow extends StatelessWidget {
   });
 
   final LedgerItem item;
+  final bool fresh;
   final bool grouped;
 
   /// 这条账单首图的缩略图相对路径，没配图的账单为 null。
@@ -891,23 +936,16 @@ class _LedgerRow extends StatelessWidget {
       item.transaction.occurredAt,
     );
     final extra = item.transaction.locationAndNote;
-    final row = InkWell(
+    final content = PressableInk(
       onTap: onTap,
       onLongPress: onLongPress,
-      // 账单行的点击反馈。
-      //
-      // 不设 borderRadius：行是卡片中间的一段，四角都不该圆
-      // （首行/末行的圆角由外层 Material 的 clipBehavior 统一裁）。
-      highlightColor: colors.pressed,
-      splashColor: colors.ripple,
-      hoverColor: colors.ripple,
       child: Padding(
         // 垂直内边距跟着显示密度缩：一屏能看几笔账单主要就由这一处和字号
         // 决定，这是「紧凑 / 宽松」这档设置真正要买的东西。
         // 水平不跟着缩——左右留白是版面骨架，与设置页的行同一条规则。
         padding: EdgeInsets.symmetric(
           horizontal: 18,
-          vertical: context.density.space(12),
+          vertical: context.density.space(13),
         ),
         child: Row(
           children: [
@@ -933,11 +971,20 @@ class _LedgerRow extends StatelessWidget {
                       color: colors.ink,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    extra.isEmpty
-                        ? formatClock(occurredAt)
-                        : '${formatClock(occurredAt)} · $extra',
+                  const SizedBox(height: 4),
+                  Text.rich(
+                    TextSpan(
+                      text: formatClock(occurredAt),
+                      children: [
+                        if (extra.isNotEmpty)
+                          TextSpan(
+                            text: ' · $extra',
+                            style: TextStyle(
+                              color: Color.lerp(colors.muted, colors.ink, .24),
+                            ),
+                          ),
+                      ],
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 12, color: colors.muted),
@@ -952,8 +999,26 @@ class _LedgerRow extends StatelessWidget {
               ),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
-                child: Text(
-                  '${isExpense ? '-' : '+'}${formatMoney(item.transaction.amountCents, grouped: grouped)}',
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      TextSpan(
+                        text: isExpense ? '-¥' : '+¥',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Color.lerp(color, colors.surface, .1),
+                          letterSpacing: .25,
+                        ),
+                      ),
+                      TextSpan(
+                        text: formatMoneyDigits(
+                          item.transaction.amountCents,
+                          grouped: grouped,
+                        ),
+                      ),
+                    ],
+                  ),
                   style: AppText.money(
                     16,
                     color: color,
@@ -967,6 +1032,18 @@ class _LedgerRow extends StatelessWidget {
       ),
     );
 
+    final row = !fresh || context.motion.isOff
+        ? content
+        : TweenAnimationBuilder<double>(
+            tween: Tween(begin: 1, end: 0),
+            duration: context.motion(const Duration(milliseconds: 1050)),
+            curve: const Interval(.25, 1, curve: Curves.easeOut),
+            child: content,
+            builder: (context, t, child) => Ink(
+              color: colors.action.withValues(alpha: .105 * t),
+              child: child,
+            ),
+          );
     final relativePath = imagePath;
     if (relativePath == null) return row;
     final file = ImageStorage.resolveSyncPath(relativePath);
@@ -1023,7 +1100,15 @@ class _MessageState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 42, color: colors.muted),
+          if (icon == FLucideIcons.receipt)
+            Image.asset(
+              ZhimaAvatar.listening.asset,
+              width: 68,
+              height: 68,
+              excludeFromSemantics: true,
+            )
+          else
+            Icon(icon, size: 42, color: colors.muted),
           const SizedBox(height: 14),
           Text(
             title,
@@ -1040,6 +1125,106 @@ class _MessageState extends StatelessWidget {
             ).textTheme.bodyMedium?.copyWith(color: colors.muted),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// 只比较同一月份、同一搜索条件下的相邻快照。退出动画中的旧行仅用于绘制，
+/// 不再参与选择、点击或合计。首屏加载和整批导入不播新增高亮。
+class _LedgerChanges extends StatefulWidget {
+  const _LedgerChanges({super.key, required this.items, required this.builder});
+  final List<LedgerItem> items;
+  final Widget Function(List<LedgerItem>, Set<String>, Set<String>) builder;
+  @override
+  State<_LedgerChanges> createState() => _LedgerChangesState();
+}
+
+class _LedgerChangesState extends State<_LedgerChanges> {
+  List<LedgerItem>? _display;
+  Set<String> _added = const {}, _removed = const {};
+  Timer? _exit;
+  Timer? _highlight;
+
+  @override
+  void didUpdateWidget(_LedgerChanges oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (identical(widget.items, oldWidget.items)) return;
+    final ids = {for (final e in widget.items) e.transaction.id};
+    final oldIds = {for (final e in oldWidget.items) e.transaction.id};
+    final added = ids.difference(oldIds);
+    final removed = oldIds.difference(ids);
+    if (added.isEmpty && removed.isEmpty) return;
+    _exit?.cancel();
+    _highlight?.cancel();
+    _display = null;
+    _removed = const {};
+    _added = const {};
+    if (context.motion.isOff) return;
+    if (added.length == 1) {
+      _added = added;
+      _highlight = Timer(
+        context.motion(const Duration(milliseconds: 1100)),
+        () {
+          setState(() => _added = const {});
+        },
+      );
+    }
+    // 大批量删除直接展示结果，避免对长列表逐条插入临时行。
+    if (removed.isEmpty || removed.length > 40) return;
+    _removed = removed;
+    final display = widget.items.toList();
+    for (final (i, item) in oldWidget.items.indexed) {
+      if (removed.contains(item.transaction.id)) {
+        display.insert(i.clamp(0, display.length), item);
+      }
+    }
+    _display = display;
+    _exit = Timer(context.motion(const Duration(milliseconds: 200)), () {
+      setState(() {
+        _display = null;
+        _removed = const {};
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    _exit?.cancel();
+    _highlight?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(_display ?? widget.items, _added, _removed);
+}
+
+class _ExitLedgerItem extends StatelessWidget {
+  const _ExitLedgerItem({
+    super.key,
+    required this.removing,
+    required this.child,
+  });
+  final bool removing;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!removing) return child;
+    return IgnorePointer(
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 1, end: 0),
+        duration: context.motion(const Duration(milliseconds: 180)),
+        curve: Curves.easeInOut,
+        child: child,
+        builder: (context, t, child) => ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: t,
+            child: Opacity(opacity: t, child: child),
+          ),
+        ),
       ),
     );
   }

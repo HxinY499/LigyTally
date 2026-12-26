@@ -698,8 +698,8 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
           .read(lastCategoryProvider.notifier)
           .remember(_kind, _categoryId!);
       if (!mounted) return;
+      HapticFeedback.lightImpact();
       if (continueAfter) {
-        HapticFeedback.mediumImpact();
         final keepPlace =
             _place != null &&
             DateTime.now().difference(_place!.capturedAt) <= kReuseFixMaxAge;
@@ -743,8 +743,8 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
             note: _noteController.text,
           );
       if (!mounted) return;
+      HapticFeedback.lightImpact();
       if (continueAfter) {
-        HapticFeedback.mediumImpact();
         setState(() {
           _saving = false;
           _amountExpr = '';
@@ -924,9 +924,11 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
                               accentSoft: _kind == 0
                                   ? colors.expenseSoft
                                   : colors.incomeSoft,
-                              // 这个网格直接铺在页面底色上，未选中的底座得用
-                              // 卡片白才拉得开对比（`fill` 和页底只差三个色阶）。
-                              idleBackground: colors.surface,
+                              idleBackground: Color.lerp(
+                                colors.surface,
+                                colors.canvasBase,
+                                .25,
+                              )!,
                               layout: ref.watch(categoryPickerLayoutProvider),
                               onSelected: _onCategorySelected,
                             );
@@ -1907,7 +1909,7 @@ class _NoteField extends StatelessWidget {
         hintText: hintText,
         hintStyle: TextStyle(fontSize: 14, color: colors.muted),
         filled: true,
-        fillColor: colors.surface,
+        fillColor: colors.fill,
         counterText: '',
         isDense: true,
         contentPadding: const EdgeInsets.symmetric(
@@ -1946,7 +1948,7 @@ class _ImageEntry extends StatelessWidget {
         child: preview == null
             ? Container(
                 decoration: BoxDecoration(
-                  color: colors.surface,
+                  color: colors.fill,
                   borderRadius: context.radii.blockAll,
                 ),
                 child: Icon(FLucideIcons.camera, size: 20, color: colors.muted),
@@ -2095,8 +2097,8 @@ class _NumericKeypad extends StatelessWidget {
   static const double _keyHeight = 52;
   static const double _gap = 6;
 
-  /// 键盘区自身的高度：4 行按键 + 3 道行距 + 底部留白。
-  static const double _keysHeight = _keyHeight * 4 + _gap * 3 + 10;
+  /// 键盘区自身的高度：4 行按键 + 3 道行距 + 上下留白。
+  static const double _keysHeight = _keyHeight * 4 + _gap * 3 + 16;
 
   /// 面板去掉键盘区后的高度：显示条 70 + 日期条约 35 + 备注行 62。
   ///
@@ -2149,8 +2151,9 @@ class _NumericKeypad extends StatelessWidget {
                 onLocationClear: onLocationClear,
               ),
             ),
-          // 备注输入 + 图片入口。
-          Padding(
+          // 日期、备注和图片同属白色输入区。
+          Container(
+            color: colors.surface,
             padding: EdgeInsets.fromLTRB(12, templateMode ? 10 : 8, 12, 8),
             child: Row(
               children: [
@@ -2172,7 +2175,8 @@ class _NumericKeypad extends StatelessWidget {
               ],
             ),
           ),
-          if (showKeys) _keys(),
+          if (showKeys)
+            Padding(padding: const EdgeInsets.only(top: 6), child: _keys()),
         ],
       ),
     );
@@ -2220,11 +2224,14 @@ class _NumericKeypad extends StatelessWidget {
               Expanded(
                 child: SizedBox(
                   height: _keyHeight,
-                  child: _SaveKey(
-                    accent: accent,
-                    enabled: canSave,
+                  child: AppButton(
+                    compact: true,
                     loading: saving,
-                    onTap: onSave,
+                    onPress: canSave ? onSave : null,
+                    child: const FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text('保存', style: TextStyle(fontSize: 16)),
+                    ),
                   ),
                 ),
               ),
@@ -2270,7 +2277,7 @@ class _NumKey extends StatelessWidget {
   final String value;
   final VoidCallback onTap;
 
-  /// 符号键（+ −）文字色：跟随收支语义色。
+  /// 运算键跟随收支语义色。
   final Color? symbolColor;
 
   /// 长按回调。目前只有退格键用它做「一次清空」。
@@ -2283,11 +2290,12 @@ class _NumKey extends StatelessWidget {
     final isSymbol = value == '+' || value == '-';
     return Material(
       color: colors.surface,
-      borderRadius: context.radii.blockAll,
-      child: InkWell(
+      borderRadius: context.radii.chipAll,
+      child: PressableInk(
+        scale: .94,
         onTap: onTap,
         onLongPress: onLongPress,
-        borderRadius: context.radii.blockAll,
+        radius: context.radii.chipAll,
         child: Center(
           child: isBack
               ? Icon(FLucideIcons.delete, size: 22, color: colors.ink)
@@ -2319,10 +2327,11 @@ class _AgainKey extends StatelessWidget {
     final enabled = onTap != null;
     return Material(
       color: colors.surface,
-      borderRadius: context.radii.blockAll,
-      child: InkWell(
+      borderRadius: context.radii.chipAll,
+      child: PressableInk(
+        scale: .94,
         onTap: onTap,
-        borderRadius: context.radii.blockAll,
+        radius: context.radii.chipAll,
         child: Center(
           child: FittedBox(
             fit: BoxFit.scaleDown,
@@ -2335,53 +2344,6 @@ class _AgainKey extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 右下「保存」键：可用时收支语义色填充，不可用置灰。填满父级固定高度。
-class _SaveKey extends StatelessWidget {
-  const _SaveKey({
-    required this.accent,
-    required this.enabled,
-    required this.loading,
-    required this.onTap,
-  });
-
-  final Color accent;
-  final bool enabled;
-  final bool loading;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final foreground = colors.onAction;
-    return Material(
-      color: enabled ? accent : colors.surface,
-      borderRadius: context.radii.blockAll,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: context.radii.blockAll,
-        child: Center(
-          child: loading
-              ? SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: foreground,
-                  ),
-                )
-              : Text(
-                  '保存',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: enabled ? foreground : colors.inactive,
-                  ),
-                ),
         ),
       ),
     );

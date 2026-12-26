@@ -635,6 +635,17 @@ class _SetupView extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               const ZhimaHeading.setup(),
+              const SizedBox(height: 10),
+              Text(
+                '告诉我今天花了多少钱，或发一张账单截图。\n我会先和你核对，再记到账本里。',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  height: 1.6,
+                  color: colors.muted,
+                ),
+              ),
+
               const SizedBox(height: 28),
               Wrap(
                 alignment: WrapAlignment.center,
@@ -660,17 +671,7 @@ class _SetupView extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 32),
-              FilledButton(
-                onPressed: onSetup,
-                style: FilledButton.styleFrom(
-                  foregroundColor: colors.onAction,
-                  backgroundColor: colors.action,
-                  textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: const Text('去配置'),
-              ),
+              AppButton(onPress: onSetup, child: const Text('配置 AI 服务')),
               const SizedBox(height: 16),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -729,7 +730,7 @@ class _ErrorView extends StatelessWidget {
               children: [
                 Expanded(
                   child: AppButton(
-                    variant: AppButtonVariant.outline,
+                    variant: AppButtonVariant.secondary,
                     onPress: onSettings,
                     child: const Text('打开设置'),
                   ),

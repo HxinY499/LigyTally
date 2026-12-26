@@ -639,10 +639,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('芝麻'), findsOneWidget);
-    expect(find.text('先配置 API Key'), findsOneWidget);
+    expect(find.text('你好，我是芝麻'), findsOneWidget);
     expect(find.byType(ZhimaHeading), findsOneWidget);
     expect(find.textContaining('选择一个平台，连接你的 AI 助手'), findsNothing);
-    expect(find.text('去配置'), findsOneWidget);
+    expect(find.text('配置 AI 服务'), findsOneWidget);
   });
 
   testWidgets('流式正文能在 AI 页面布局里渲染', (tester) async {

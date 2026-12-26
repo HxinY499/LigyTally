@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/theme/app_motion.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/app_button.dart';
 import 'stats_design.dart';
 
 /// 统计页统一卡片壳：白面 + 大圆角 + 双层阴影，无描边。
@@ -40,7 +41,7 @@ class StatsCard extends StatelessWidget {
               color: Colors.transparent,
               shape: shape,
               clipBehavior: Clip.antiAlias,
-              child: InkWell(onTap: onTap, child: content),
+              child: PressableInk(onTap: onTap, child: content),
             ),
     );
   }

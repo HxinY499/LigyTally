@@ -419,11 +419,10 @@ class _CategoryEditorSheetState extends ConsumerState<_CategoryEditorSheet> {
                       const SizedBox(width: 10),
                     ],
                     Expanded(
-                      child: _ConfirmButton(
-                        label: _isEditing ? '保存' : '创建',
-                        accent: _accent(colors),
-                        busy: _busy,
-                        onTap: _busy ? null : _submit,
+                      child: AppButton(
+                        loading: _busy,
+                        onPress: _busy ? null : _submit,
+                        child: Text(_isEditing ? '保存' : '创建'),
                       ),
                     ),
                   ],
@@ -924,54 +923,6 @@ class _ActiveRow extends StatelessWidget {
           ),
           AppSwitch(value: value, onChange: onChanged),
         ],
-      ),
-    );
-  }
-}
-
-/// 主操作按钮：语义色描边胶囊，与首页确认弹窗、记账页保存键同一语言。
-class _ConfirmButton extends StatelessWidget {
-  const _ConfirmButton({
-    required this.label,
-    required this.accent,
-    required this.busy,
-    required this.onTap,
-  });
-
-  final String label;
-  final Color accent;
-  final bool busy;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return SizedBox(
-      height: 48,
-      child: FilledButton(
-        onPressed: onTap,
-        style: FilledButton.styleFrom(
-          backgroundColor: accent,
-          disabledBackgroundColor: colors.line,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(borderRadius: context.radii.sheetAll),
-        ),
-        child: busy
-            ? const SizedBox(
-                width: 20,
-                height: 20,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2,
-                  color: Colors.white,
-                ),
-              )
-            : Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
       ),
     );
   }

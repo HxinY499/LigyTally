@@ -208,6 +208,9 @@ class _CategoryPickerState extends State<CategoryPicker> {
                         key: ValueKey('category-${rowParents[i].id}'),
                         category: rowParents[i],
                         selected: _parentSelected(rowParents[i]),
+                        directlySelected: widget.selectedIds.contains(
+                          rowParents[i].id,
+                        ),
                         expanded: _expandedId == rowParents[i].id,
                         hasChildren: _childrenOf(rowParents[i].id).isNotEmpty,
                         accent: widget.accent,
@@ -302,7 +305,7 @@ class _ParentCategoryTile extends StatelessWidget {
             if (hasChildren)
               AnimatedRotation(
                 turns: expanded ? 0.5 : 0,
-                duration: context.motion(const Duration(milliseconds: 240)),
+                duration: context.motion(const Duration(milliseconds: 190)),
                 curve: Curves.easeOutCubic,
                 child: Icon(
                   Icons.expand_more_rounded,
@@ -335,6 +338,7 @@ class _ParentGridCell extends StatelessWidget {
     super.key,
     required this.category,
     required this.selected,
+    required this.directlySelected,
     required this.expanded,
     required this.hasChildren,
     required this.accent,
@@ -345,6 +349,7 @@ class _ParentGridCell extends StatelessWidget {
 
   final CategoryEntry category;
   final bool selected;
+  final bool directlySelected;
   final bool expanded;
   final bool hasChildren;
   final Color accent;
@@ -353,7 +358,7 @@ class _ParentGridCell extends StatelessWidget {
   final VoidCallback onTap;
 
   /// 展开角标的直径。
-  static const _badgeSize = 16.0;
+  static const _badgeSize = 13.0;
 
   @override
   Widget build(BuildContext context) {
@@ -382,10 +387,8 @@ class _ParentGridCell extends StatelessWidget {
                     color: color,
                     background: selected ? accentSoft : idleBackground,
                     diameter: CategoryIconBadge.large,
-                    // 选中态除了换底色再加一圈描边：`expenseSoft` 这类淡底压在
-                    // 白卡上只差几个百分点的亮度，单靠底色在 24 个格子里
-                    // 认不出哪个被选中了。
-                    side: selected
+                    // 展开时把实线圈留给最终选中的子分类。
+                    side: selected && (!expanded || directlySelected)
                         ? BorderSide(color: accent, width: 1.5)
                         : BorderSide.none,
                     selected: selected,
@@ -394,12 +397,12 @@ class _ParentGridCell extends StatelessWidget {
                     Positioned(
                       // 负偏移让角标骑在底座边缘上，而不是缩在底座里面——
                       // 缩在里面就又会压到图形。
-                      right: -3,
-                      bottom: -3,
+                      right: -2,
+                      bottom: -2,
                       child: AnimatedRotation(
                         turns: expanded ? 0.5 : 0,
                         duration: context.motion(
-                          const Duration(milliseconds: 240),
+                          const Duration(milliseconds: 190),
                         ),
                         curve: Curves.easeOutCubic,
                         child: Container(
@@ -412,7 +415,7 @@ class _ParentGridCell extends StatelessWidget {
                           ),
                           child: Icon(
                             Icons.expand_more_rounded,
-                            size: 14,
+                            size: 12,
                             color: selected ? accent : colors.muted,
                           ),
                         ),
@@ -500,7 +503,7 @@ class _ChildrenPanelState extends State<_ChildrenPanel>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _controller
-      ..duration = context.motion(const Duration(milliseconds: 260))
+      ..duration = context.motion(const Duration(milliseconds: 220))
       ..reverseDuration = context.motion(const Duration(milliseconds: 200));
   }
 
@@ -522,7 +525,7 @@ class _ChildrenPanelState extends State<_ChildrenPanel>
         Scrollable.ensureVisible(
           context,
           alignment: 0.5,
-          duration: context.motion(const Duration(milliseconds: 260)),
+          duration: context.motion(const Duration(milliseconds: 220)),
           curve: Curves.easeInOut,
         );
       });

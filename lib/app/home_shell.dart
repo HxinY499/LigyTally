@@ -177,8 +177,26 @@ class _HomeShellState extends ConsumerState<HomeShell>
     _navigation.open = null;
     _shares.setMethodCallHandler(null);
     WidgetsBinding.instance.removeObserver(this);
+    _compactDock.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  final _compactDock = ValueNotifier(false);
+  double _drag = 0;
+
+  bool _trackLedgerScroll(ScrollNotification event) {
+    if (event.depth != 0 || event.metrics.axis != Axis.vertical) return false;
+    if (event.metrics.pixels <= 8) {
+      _compactDock.value = false;
+      _drag = 0;
+    } else if (event is ScrollUpdateNotification && event.dragDetails != null) {
+      final delta = event.scrollDelta ?? 0;
+      if (_drag * delta < 0) _drag = 0;
+      _drag += delta;
+      if (_drag.abs() >= 16) _compactDock.value = _drag > 0;
+    }
+    return false;
   }
 
   Future<void> _addTransaction() async {
@@ -212,7 +230,12 @@ class _HomeShellState extends ConsumerState<HomeShell>
           ? const NeverScrollableScrollPhysics()
           : const ClampingScrollPhysics(),
       children: [
-        _KeptTab(child: LedgerScreen(active: _index == _tabLedger)),
+        _KeptTab(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _trackLedgerScroll,
+            child: LedgerScreen(active: _index == _tabLedger),
+          ),
+        ),
         const _KeptTab(child: StatisticsScreen()),
         _KeptTab(
           child: AiChatScreen(
@@ -250,6 +273,7 @@ class _HomeShellState extends ConsumerState<HomeShell>
           child: _index == _tabLedger && !selecting
               ? _AddDock(
                   key: const ValueKey('add'),
+                  compact: _compactDock,
                   onAdd: _addTransaction,
                   onTemplates: () => showTemplateSheet(context),
                 )
@@ -289,7 +313,13 @@ class _KeptTabState extends State<_KeptTab> with AutomaticKeepAliveClientMixin {
 
 /// 分体记账按钮：一条细线划分记账与模板，两个入口各自响应按压。
 class _AddDock extends StatelessWidget {
-  const _AddDock({super.key, required this.onAdd, required this.onTemplates});
+  const _AddDock({
+    super.key,
+    required this.compact,
+    required this.onAdd,
+    required this.onTemplates,
+  });
+  final ValueNotifier<bool> compact;
 
   final VoidCallback onAdd;
   final VoidCallback onTemplates;
@@ -302,67 +332,120 @@ class _AddDock extends StatelessWidget {
     final foreground = colors.onAction;
     final splash = foreground.withValues(alpha: 0.16);
     final highlight = foreground.withValues(alpha: 0.08);
-    return Material(
-      color: colors.action,
-      shape: const StadiumBorder(),
-      elevation: 2,
-      shadowColor: Theme.of(context).shadowColor.withValues(alpha: 0.22),
-      clipBehavior: Clip.antiAlias,
-      child: SizedBox(
-        height: _height,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Semantics(
-              button: true,
-              label: '记一笔',
-              excludeSemantics: true,
-              child: InkWell(
-                onTap: onAdd,
-                splashColor: splash,
-                highlightColor: highlight,
-                child: Container(
-                  height: _height,
-                  padding: const EdgeInsets.only(left: 18, right: 16),
-                  child: Row(
-                    children: [
-                      Icon(FLucideIcons.plus, size: 20, color: foreground),
-                      const SizedBox(width: 6),
-                      Text(
-                        '记一笔',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: foreground,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+    final duration = context.motion(const Duration(milliseconds: 200));
+    final templates = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 1,
+          height: 18,
+          child: ColoredBox(color: foreground.withValues(alpha: .26)),
+        ),
+        Tooltip(
+          message: '模板记账',
+          child: InkWell(
+            onTap: onTemplates,
+            splashColor: splash,
+            highlightColor: highlight,
+            child: SizedBox.square(
+              dimension: _height,
+              child: Icon(
+                FLucideIcons.layoutTemplate,
+                size: 18,
+                color: foreground,
               ),
             ),
-            SizedBox(
-              width: 1,
-              height: 18,
-              child: ColoredBox(color: foreground.withValues(alpha: 0.26)),
-            ),
-            Tooltip(
-              message: '模板记账',
-              child: InkWell(
-                onTap: onTemplates,
-                splashColor: splash,
-                highlightColor: highlight,
-                child: SizedBox.square(
-                  dimension: _height,
-                  child: Icon(
-                    FLucideIcons.layoutTemplate,
-                    size: 18,
-                    color: foreground,
-                  ),
-                ),
-              ),
+          ),
+        ),
+      ],
+    );
+    final label = Text(
+      '记一笔',
+      style: TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w600,
+        color: foreground,
+      ),
+    );
+    return SizedBox(
+      key: const ValueKey('ledger-add-dock'),
+      height: _height,
+      child: DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: const StadiumBorder(),
+          shadows: [
+            BoxShadow(
+              color: colors.action.withValues(alpha: colors.isDark ? .08 : .16),
+              blurRadius: 13,
+              offset: const Offset(0, 3),
             ),
           ],
+        ),
+        child: Material(
+          color: colors.action,
+          shape: const StadiumBorder(),
+          clipBehavior: Clip.antiAlias,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: compact,
+            builder: (context, small, _) => TweenAnimationBuilder<double>(
+              tween: Tween(end: small ? 0.0 : 1.0),
+              duration: duration,
+              curve: Curves.easeOutCubic,
+              builder: (context, t, _) {
+                // 只改变宽度，始终保留加号完整的点击区域。
+                Widget reveal(Widget child) => ClipRect(
+                  child: Align(
+                    widthFactor: t,
+                    heightFactor: 1,
+                    child: Opacity(opacity: t, child: child),
+                  ),
+                );
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Semantics(
+                      button: true,
+                      label: '记一笔',
+                      hint: small ? '长按打开模板记账' : null,
+                      child: InkWell(
+                        onTap: onAdd,
+                        onLongPress: small ? onTemplates : null,
+                        splashColor: splash,
+                        highlightColor: highlight,
+                        child: ExcludeSemantics(
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              left: 16 + 2 * t,
+                              right: 16,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Icon(
+                                  FLucideIcons.plus,
+                                  size: 20,
+                                  color: foreground,
+                                ),
+                                if (t > 0)
+                                  reveal(
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 6),
+                                      child: Center(child: label),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (t > 0)
+                      IgnorePointer(ignoring: small, child: reveal(templates)),
+                  ],
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -372,7 +455,7 @@ class _AddDock extends StatelessWidget {
 /// 底部导航栏：四个 tab 均分宽度。
 ///
 /// 选中态不做底色块——只靠图标/文字变品牌蓝 + 图标弹入来表达。
-/// AI 的图标是彩色芝麻，不染色；选中与否交给文字颜色和同一套弹入。
+/// 芝麻保留原图，未选中时降低饱和度。
 ///
 /// 两种形态（见 [NavBarStyle]）共用同一个 [Row]，区别只在外壳：
 /// - 贴底：铺满 + 一道极淡顶线，安全区留白吃在栏内；
@@ -648,7 +731,41 @@ class _NavItemState extends State<_NavItem>
             ),
           ],
         ),
-        child: widget.mark,
+        child: widget.mark == null
+            ? null
+            : TweenAnimationBuilder<double>(
+                tween: Tween(end: widget.selected ? 0.0 : .46),
+                duration: context.motion(const Duration(milliseconds: 200)),
+                child: widget.mark,
+                builder: (context, t, child) {
+                  final r = .213 * t, g = .715 * t, b = .072 * t;
+                  return ColorFiltered(
+                    colorFilter: ColorFilter.matrix([
+                      r + 1 - t,
+                      g,
+                      b,
+                      0,
+                      0,
+                      r,
+                      g + 1 - t,
+                      b,
+                      0,
+                      0,
+                      r,
+                      g,
+                      b + 1 - t,
+                      0,
+                      0,
+                      0,
+                      0,
+                      0,
+                      1,
+                      0,
+                    ]),
+                    child: child,
+                  );
+                },
+              ),
       ),
     );
   }

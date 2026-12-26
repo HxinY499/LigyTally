@@ -205,9 +205,13 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                 ),
                                 TextButton(
                                   style: TextButton.styleFrom(
-                                    foregroundColor: colors.primary,
+                                    foregroundColor: colors.action,
+                                    backgroundColor: colors.primarySoft,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: context.radii.chipAll,
+                                    ),
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 4,
+                                      horizontal: 9,
                                     ),
                                     minimumSize: const Size(64, 32),
                                     tapTargetSize:
@@ -228,8 +232,8 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                               ],
                             ),
                             const SizedBox(height: 9),
-                            Text(
-                              insight,
+                            Text.rich(
+                              _insightSpan(insight, colors),
                               style: TextStyle(
                                 color: colors.ink,
                                 height: 1.55,
@@ -572,4 +576,23 @@ class _OverviewSlot extends ConsumerWidget {
       },
     );
   }
+}
+
+/// 只强调洞察里的金额与占比，保持原文和发送给芝麻的内容一致。
+TextSpan _insightSpan(String text, AppColors colors) {
+  final pattern = RegExp(r'¥[0-9,]+(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?%');
+  final spans = <TextSpan>[];
+  var start = 0;
+  for (final match in pattern.allMatches(text)) {
+    spans.add(TextSpan(text: text.substring(start, match.start)));
+    spans.add(
+      TextSpan(
+        text: match[0],
+        style: TextStyle(color: colors.action, fontWeight: FontWeight.w700),
+      ),
+    );
+    start = match.end;
+  }
+  spans.add(TextSpan(text: text.substring(start)));
+  return TextSpan(children: spans);
 }

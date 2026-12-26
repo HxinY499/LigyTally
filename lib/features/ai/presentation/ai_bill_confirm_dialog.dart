@@ -138,7 +138,9 @@ class _SingleBillConfirmDialogState extends State<_SingleBillConfirmDialog> {
     final changes = _changes;
     final canSwitchCategory = widget.categories.isNotEmpty;
     final oppositeKind = _bill.kind == 0 ? 1 : 0;
-    final hasOppositeKind = widget.categories.any((c) => c.kind == oppositeKind);
+    final hasOppositeKind = widget.categories.any(
+      (c) => c.kind == oppositeKind,
+    );
 
     return Dialog(
       backgroundColor: colors.surface,
@@ -245,9 +247,7 @@ class _SingleBillConfirmDialogState extends State<_SingleBillConfirmDialog> {
                 _EditableChip(
                   chipKey: const ValueKey('confirm-edit-note'),
                   icon: FLucideIcons.pencil,
-                  label: _bill.note.trim().isEmpty
-                      ? '添加备注'
-                      : _bill.note.trim(),
+                  label: _bill.note.trim().isEmpty ? '添加备注' : _bill.note.trim(),
                   muted: _bill.note.trim().isEmpty,
                   onTap: _editNote,
                 ),
@@ -280,8 +280,10 @@ class _SingleBillConfirmDialogState extends State<_SingleBillConfirmDialog> {
                       ToolApprovalDecision.approved([_bill]),
                     )
                   : null,
-              onCancel: () =>
-                  Navigator.pop(context, const ToolApprovalDecision.cancelled()),
+              onCancel: () => Navigator.pop(
+                context,
+                const ToolApprovalDecision.cancelled(),
+              ),
               accent: colors.primary,
             ),
           ],
@@ -600,8 +602,10 @@ class _BatchBillConfirmDialogState extends State<_BatchBillConfirmDialog> {
                           if (_selected.contains(i)) _bills[i],
                       ]),
                     ),
-              onCancel: () =>
-                  Navigator.pop(context, const ToolApprovalDecision.cancelled()),
+              onCancel: () => Navigator.pop(
+                context,
+                const ToolApprovalDecision.cancelled(),
+              ),
               accent: colors.primary,
             ),
           ],
@@ -900,25 +904,11 @@ class _AmountEditSheetState extends State<_AmountEditSheet> {
                         ],
                       ),
                     ),
-                    FilledButton(
-                      onPressed: _valid
+                    AppButton(
+                      onPress: _valid
                           ? () => Navigator.pop(context, _cents)
                           : null,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: accent,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 18,
-                          vertical: 10,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: context.radii.chipAll,
-                        ),
-                      ),
-                      child: const Text(
-                        '确定',
-                        style: TextStyle(fontWeight: FontWeight.w700),
-                      ),
+                      child: const Text('确定'),
                     ),
                   ],
                 ),

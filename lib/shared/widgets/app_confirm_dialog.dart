@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import 'app_button.dart';
 
 /// 应用统一的强确认弹窗：圆角白卡 + 实心主操作 + 浅灰底取消。
 ///
@@ -8,7 +9,7 @@ import '../../core/theme/app_theme.dart';
 /// 在「删除后不可恢复」这类不可逆操作上按钮太轻、点击热区也小。这里两颗按钮
 /// 都撑满内容区宽度、竖向堆叠，主操作在上、取消在下，拇指够得到且不易误触。
 ///
-/// 两颗都是实心胶囊、同宽同高。主操作铺语义色，取消铺浅灰，不再一颗描边、
+/// 两颗都是圆角按钮、同宽同高。主操作铺语义色，取消铺浅灰，不再一颗描边、
 /// 一颗裸文字。
 ///
 /// 返回 true 表示用户确认；点取消、点遮罩、返回手势都返回 false。
@@ -75,7 +76,7 @@ Future<bool> showAppConfirmDialog(
 
 /// 通栏的主操作和取消。
 ///
-/// 两颗都是实心胶囊、同宽同高。主操作用语义色铺满，取消用浅灰底。
+/// 两颗都是圆角按钮、同宽同高。主操作用语义色铺满，取消用浅灰底。
 /// [onCancel] 为空时只画主操作，给只有一颗确认按钮的面板用。
 class AppConfirmButtons extends StatelessWidget {
   const AppConfirmButtons({
@@ -97,54 +98,21 @@ class AppConfirmButtons extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colors;
-    final accentColor = accent == null || accent == colors.primary
-        ? colors.action
-        : accent!;
-    final shape = RoundedRectangleBorder(borderRadius: context.radii.sheetAll);
-    const padding = EdgeInsets.symmetric(vertical: 13);
-
     return Column(
       mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SizedBox(
-          width: double.infinity,
-          child: FilledButton(
-            onPressed: onConfirm,
-            style: FilledButton.styleFrom(
-              backgroundColor: accentColor,
-              foregroundColor: colors.onAction,
-              elevation: 0,
-              padding: padding,
-              shape: shape,
-            ),
-            child: Text(
-              confirmLabel,
-              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
-          ),
+        AppButton(
+          onPress: onConfirm,
+          accent: accent,
+          child: Text(confirmLabel),
         ),
         if (onCancel != null) ...[
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              onPressed: onCancel,
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.fill,
-                foregroundColor: colors.ink,
-                elevation: 0,
-                padding: padding,
-                shape: shape,
-              ),
-              child: Text(
-                cancelLabel,
-                style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
+          const SizedBox(height: 10),
+          AppButton(
+            variant: AppButtonVariant.secondary,
+            onPress: onCancel,
+            child: Text(cancelLabel),
           ),
         ],
       ],

@@ -59,27 +59,33 @@ class SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Material(
-      color: colors.surface,
-      shape: context.radii.cardShape(),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (var i = 0; i < children.length; i++) ...[
-            // 分割线从标题文字起始处开始（左 16 + 图标 32 + 间距 12），
-            // 不切到左侧图标，视觉上更整齐。
-            if (i > 0)
-              Divider(
-                height: 1,
-                thickness: 0.6,
-                indent: 60,
-                endIndent: 16,
-                color: colors.lineSoft,
-              ),
-            children[i],
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: context.radii.cardShape(),
+        shadows: colors.shadowCard,
+      ),
+      child: Material(
+        color: colors.surface,
+        shape: context.radii.cardShape(),
+        clipBehavior: Clip.antiAlias,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              // 分割线从标题文字起始处开始（左 16 + 图标 32 + 间距 12），
+              // 不切到左侧图标，视觉上更整齐。
+              if (i > 0)
+                Divider(
+                  height: 1,
+                  thickness: 0.5,
+                  indent: 60,
+                  endIndent: 16,
+                  color: colors.lineSoft,
+                ),
+              children[i],
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -127,7 +133,7 @@ class SettingsItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final density = context.density;
-    return InkWell(
+    return PressableInk(
       onTap: onTap,
       child: Padding(
         // 垂直内边距跟着显示密度缩，水平不跟：左右留白是版面骨架，
@@ -148,7 +154,9 @@ class SettingsItem extends StatelessWidget {
                 height: 32,
                 decoration: mark == null
                     ? BoxDecoration(
-                        color: accent || selected ? colors.action : colors.fill,
+                        color: accent || selected
+                            ? colors.action
+                            : Color.lerp(colors.fill, colors.surface, .22),
                         borderRadius: context.radii.chipAll,
                       )
                     : null,
@@ -196,7 +204,7 @@ class SettingsItem extends StatelessWidget {
                 const SizedBox(width: 12),
                 Text(
                   value!,
-                  style: TextStyle(fontSize: 14, color: colors.muted),
+                  style: TextStyle(fontSize: 13, color: colors.muted),
                 ),
               ],
               if (trailing != null) ...[const SizedBox(width: 12), trailing!],

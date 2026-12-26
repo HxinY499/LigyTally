@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_motion.dart';
@@ -100,7 +101,7 @@ class TrendLineChart extends StatelessWidget {
               horizontalInterval: step,
               getDrawingHorizontalLine: (_) => FlLine(
                 color: stats.gridLine,
-                strokeWidth: 0.75,
+                strokeWidth: 0.55,
                 dashArray: const [3, 4],
               ),
             ),
@@ -157,6 +158,12 @@ class TrendLineChart extends StatelessWidget {
               ),
             ),
             lineTouchData: LineTouchData(
+              touchCallback: (event, response) {
+                if (event is FlLongPressStart &&
+                    response?.lineBarSpots?.isNotEmpty == true) {
+                  HapticFeedback.selectionClick();
+                }
+              },
               touchSpotThreshold: 24,
               getTouchedSpotIndicator: (barData, indexes) => [
                 for (final _ in indexes)
@@ -345,6 +352,12 @@ class CategoryTrendAreaChart extends StatelessWidget {
           ),
         ),
         lineTouchData: LineTouchData(
+          touchCallback: (event, response) {
+            if (event is FlLongPressStart &&
+                response?.lineBarSpots?.isNotEmpty == true) {
+              HapticFeedback.selectionClick();
+            }
+          },
           touchSpotThreshold: 24,
           getTouchedSpotIndicator: (barData, indexes) => [
             for (final _ in indexes)
@@ -523,7 +536,7 @@ class PeriodBarChart extends StatelessWidget {
                 horizontalInterval: axisInterval,
                 getDrawingHorizontalLine: (_) => FlLine(
                   color: stats.gridLine,
-                  strokeWidth: 0.75,
+                  strokeWidth: 0.55,
                   dashArray: const [3, 4],
                 ),
               ),
@@ -548,6 +561,11 @@ class PeriodBarChart extends StatelessWidget {
                 ],
               ),
               barTouchData: BarTouchData(
+                touchCallback: (event, response) {
+                  if (event is FlLongPressStart && response?.spot != null) {
+                    HapticFeedback.selectionClick();
+                  }
+                },
                 touchTooltipData: BarTouchTooltipData(
                   getTooltipColor: (_) => stats.tooltip,
                   tooltipBorderRadius: BorderRadius.circular(stats.radiusChip),

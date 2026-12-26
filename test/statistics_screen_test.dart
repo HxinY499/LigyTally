@@ -36,6 +36,10 @@ Future<StatsExclusion> _waitExclusionReady(ProviderContainer container) async {
 }
 
 void main() {
+  // 直接检查数字组件的完整读屏文本，避免卡片在语义树中合并节点影响定位。
+  Finder heroValue(String amount) => find.byWidgetPredicate(
+    (w) => w is Semantics && w.properties.label == amount,
+  );
   group('StatisticsWindow 日期口径', () {
     test('月视图：区间为自然月，上一周期为上个自然月', () {
       final window = StatisticsWindow(
@@ -518,10 +522,7 @@ void main() {
       expect(statsExclusionCaption(const []), '');
       expect(statsExclusionCaption([food]), '不含餐饮');
       expect(statsExclusionCaption([food, housing]), '不含餐饮、居住');
-      expect(
-        statsExclusionCaption([food, housing, medical]),
-        '不含餐饮、居住等 3 类',
-      );
+      expect(statsExclusionCaption([food, housing, medical]), '不含餐饮、居住等 3 类');
     });
 
     test('排除居住：支出与笔数去掉该类及其二级，收入不动', () async {
@@ -559,13 +560,10 @@ void main() {
       final totals = await database
           .watchCategoryTotals(august, 0, excludedCategoryIds: excluded)
           .first;
-      expect(
-        totals.map((item) => (item.categoryId, item.totalCents)),
-        [
-          ('expense_housing', 30000),
-          ('expense_food', 10000),
-        ],
-      );
+      expect(totals.map((item) => (item.categoryId, item.totalCents)), [
+        ('expense_housing', 30000),
+        ('expense_food', 10000),
+      ]);
     });
 
     test('点一级会清掉已勾的二级；点二级会把一级从名单拿掉', () async {
@@ -624,14 +622,17 @@ void main() {
       const excluded = {'expense_housing'};
 
       final trend = await database
-          .watchTrend(august, groupByMonth: false, excludedCategoryIds: excluded)
+          .watchTrend(
+            august,
+            groupByMonth: false,
+            excludedCategoryIds: excluded,
+          )
           .first;
       expect(
-        trend.map((point) => (point.bucket, point.expenseCents, point.incomeCents)),
-        [
-          ('2026-08-05', 10000, 0),
-          ('2026-08-08', 0, 80000),
-        ],
+        trend.map(
+          (point) => (point.bucket, point.expenseCents, point.incomeCents),
+        ),
+        [('2026-08-05', 10000, 0), ('2026-08-08', 0, 80000)],
       );
 
       final spans = [
@@ -663,7 +664,11 @@ void main() {
       expect(filtered.activeDayCount, 3);
 
       final trend = await database
-          .watchTrend(august, groupByMonth: false, excludedCategoryIds: excluded)
+          .watchTrend(
+            august,
+            groupByMonth: false,
+            excludedCategoryIds: excluded,
+          )
           .first;
       expect(trend.map((point) => point.bucket), [
         '2026-08-05',
@@ -681,9 +686,9 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       final first = ProviderContainer();
       await _waitExclusionReady(first);
-      await first
-          .read(statsExclusionProvider.notifier)
-          .setIds({'expense_housing'});
+      await first.read(statsExclusionProvider.notifier).setIds({
+        'expense_housing',
+      });
       first.dispose();
 
       final second = ProviderContainer();
@@ -821,7 +826,7 @@ void main() {
       await settle(tester);
 
       expect(find.text('本期还没有支出'), findsNothing);
-      expect(find.text('880.00'), findsOneWidget);
+      expect(heroValue('¥880.00'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await teardownTree(tester);
     });
@@ -922,8 +927,8 @@ void main() {
       await tester.pumpWidget(await host(database));
       await settle(tester);
 
-      // Hero 大数字不带 ¥（卡内已有「本期支出」语义）。
-      expect(find.text('123.45'), findsOneWidget);
+      // 金额按位动画，整串金额由读屏标签提供。
+      expect(heroValue('¥123.45'), findsOneWidget);
       // 分类排行里的金额带 ¥。
       expect(find.text('¥123.45'), findsWidgets);
       expect(find.text(expenseCategory.name), findsWidgets);
@@ -993,8 +998,11 @@ void main() {
       await tester.pumpWidget(await host(database));
       await settle(tester);
 
-      expect(find.text('600.00'), findsOneWidget);
-      expect(find.byKey(const ValueKey('stats-exclusion-action')), findsOneWidget);
+      expect(heroValue('¥600.00'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('stats-exclusion-action')),
+        findsOneWidget,
+      );
 
       await tester.tap(find.byKey(const ValueKey('stats-exclusion-action')));
       await settle(tester);
@@ -1004,9 +1012,9 @@ void main() {
       await tester.tap(find.text('确定'));
       await settle(tester);
 
-      expect(find.text('100.00'), findsWidgets);
+      expect(heroValue('¥100.00'), findsWidgets);
       expect(find.text('不含居住'), findsWidgets);
-      expect(find.text('600.00'), findsNothing);
+      expect(heroValue('¥600.00'), findsNothing);
       expect(find.text('¥500.00'), findsNothing);
 
       await tester.tap(find.byKey(const ValueKey('stats-exclusion-action')));
@@ -1015,7 +1023,7 @@ void main() {
       await tester.tap(find.text('确定'));
       await settle(tester);
 
-      expect(find.text('600.00'), findsOneWidget);
+      expect(heroValue('¥600.00'), findsOneWidget);
       expect(find.text('不含居住'), findsNothing);
       expect(tester.takeException(), isNull);
       await teardownTree(tester);

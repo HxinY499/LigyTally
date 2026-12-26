@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:forui/forui.dart';
 import 'package:http/http.dart' as http;
 
@@ -80,6 +81,7 @@ class _AiKeySheetState extends State<AiKeySheet> {
     final saved = await (clear ? widget.onClear() : widget.onSave(key));
     if (!mounted || ModalRoute.isCurrentOf(context) != true) return;
     if (saved) {
+      HapticFeedback.lightImpact();
       Navigator.pop(context, clear ? 'Key 已清除' : '${_spec.label} Key 已保存');
       return;
     }
@@ -223,24 +225,20 @@ class _AiKeySheetState extends State<AiKeySheet> {
                   children: [
                     Expanded(
                       child: AppButton(
-                        variant: AppButtonVariant.outline,
+                        variant: AppButtonVariant.secondary,
                         onPress: _busy || (!hasInput && !_configured)
                             ? null
                             : _test,
-                        child: Text(_testing ? '测试中…' : '测试连接'),
+                        loading: _testing,
+                        child: const Text('测试连接'),
                       ),
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: AppButton(
                         onPress: _busy || !hasInput ? null : () => _apply(),
-                        child: Text(
-                          _saving
-                              ? '处理中…'
-                              : _configured
-                              ? '更新 Key'
-                              : '保存',
-                        ),
+                        loading: _saving,
+                        child: Text(_configured ? '更新 Key' : '保存'),
                       ),
                     ),
                   ],

@@ -42,7 +42,7 @@ class CategoryIconBadge extends StatelessWidget {
     required AppColors colors,
     this.diameter = small,
   }) : color = colors.muted,
-       background = colors.fill,
+       background = Color.lerp(colors.fill, colors.surface, .28)!,
        side = BorderSide.none,
        selected = false;
 

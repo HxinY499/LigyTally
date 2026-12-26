@@ -136,7 +136,7 @@ class _UpdateAvailableSheetState extends ConsumerState<_UpdateAvailableSheet> {
                   children: [
                     Expanded(
                       child: AppButton(
-                        variant: AppButtonVariant.outline,
+                        variant: AppButtonVariant.secondary,
                         onPress: () =>
                             Navigator.pop(context, UpdateSheetAction.ignore),
                         child: const Text('忽略'),
@@ -204,7 +204,7 @@ class _DownloadPanel extends StatelessWidget {
         // 校验阶段 onCancel 为 null，按钮自动进入禁用态但仍占着位置，
         // 避免最后一秒进度条突然变长。
         AppButton(
-          variant: AppButtonVariant.outline,
+          variant: AppButtonVariant.secondary,
           onPress: onCancel,
           child: const Text('取消'),
         ),
