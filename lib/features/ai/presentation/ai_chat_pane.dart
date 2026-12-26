@@ -7,6 +7,7 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_motion.dart';
+import '../../../core/utils/ledger_date.dart';
 import '../../../core/theme/app_theme.dart';
 import '../application/ai_entry.dart';
 import '../application/ai_message_share.dart';
@@ -50,6 +51,11 @@ class AiChatPane extends StatefulWidget {
   const AiChatPane({
     super.key,
     required this.controller,
+    this.older = const [],
+    this.topics = const {},
+    this.loadEarlier,
+    this.onTyping,
+    this.contextTurns,
     this.questions,
     this.empty,
     this.entry,
@@ -66,6 +72,11 @@ class AiChatPane extends StatefulWidget {
   });
 
   final UseChatController controller;
+  final List<AiMessage> older;
+  final Set<String> topics;
+  final VoidCallback? loadEarlier;
+  final VoidCallback? onTyping;
+  final int? Function()? contextTurns;
   final ValueListenable<AiQuestionRequest?>? questions;
   final ValueChanged<bool>? onSelectingChanged;
   final Widget? empty;
@@ -97,6 +108,9 @@ class AiChatPane extends StatefulWidget {
 }
 
 class _AiChatPaneState extends State<AiChatPane> {
+  List<AiMessage> get _all => widget.older.isEmpty
+      ? widget.controller.messages
+      : [...widget.older, ...widget.controller.messages];
   final AiShareCards _cards = {};
   Map<String, AiShareMessage>? _choices;
   final Set<String> _selected = {};
@@ -109,12 +123,22 @@ class _AiChatPaneState extends State<AiChatPane> {
   ChatStatus? _status;
 
   /// 用户往上翻过这段距离后，才给出「回到最新」。
+  String? _lastTopic;
+
+  String? get _topicAtEnd {
+    final user = widget.controller.messages
+        .where((m) => m.role == AiRole.user)
+        .lastOrNull;
+    return user != null && widget.topics.contains(user.id) ? user.id : null;
+  }
+
   bool _showJump = false;
   late bool _hasDraft = widget.entry != null;
 
   @override
   void initState() {
     super.initState();
+    _lastTopic = _topicAtEnd;
     _messageCount = widget.controller.messages.length;
     _status = widget.controller.status;
     widget.controller.addListener(_onChat);
@@ -123,7 +147,13 @@ class _AiChatPaneState extends State<AiChatPane> {
   @override
   void didUpdateWidget(AiChatPane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller == widget.controller) return;
+    final latest = _topicAtEnd;
+    final changed = latest != null && _lastTopic != latest;
+    _lastTopic = latest;
+    if (oldWidget.controller == widget.controller) {
+      if (changed) _revealLatest();
+      return;
+    }
     oldWidget.controller.removeListener(_onChat);
     widget.controller.addListener(_onChat);
     _cards.clear();
@@ -150,7 +180,7 @@ class _AiChatPaneState extends State<AiChatPane> {
       _haptic();
       // 生成结束后允许勾选新回复，不能自动把新内容加入已有选择。
       if (_choices case final choices?) {
-        final items = shareMessages(widget.controller.messages, busy: false);
+        final items = shareMessages(_all, busy: false);
         setState(() {
           for (final item in items) {
             choices.putIfAbsent(item.id, () => item);
@@ -198,6 +228,11 @@ class _AiChatPaneState extends State<AiChatPane> {
   bool _onScroll(ScrollNotification notification) {
     if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
       return false;
+    }
+    if (notification.metrics.extentAfter < 200 &&
+        !_selecting &&
+        notification.metrics.pixels > 0) {
+      widget.loadEarlier?.call();
     }
     final show = notification.metrics.pixels > 1;
     if (show != _showJump) setState(() => _showJump = show);
@@ -262,6 +297,8 @@ class _AiChatPaneState extends State<AiChatPane> {
             child: AiComposerBar(
               controller: widget.controller,
               entry: widget.entry,
+              onTyping: widget.onTyping,
+              contextTurns: widget.contextTurns,
               onDraftChanged: (value) {
                 if (_hasDraft != value) setState(() => _hasDraft = value);
               },
@@ -327,7 +364,7 @@ class _AiChatPaneState extends State<AiChatPane> {
 
   void _share(String id, String rowKey) {
     final chat = widget.controller;
-    final items = shareMessages(chat.messages, busy: chat.status.isBusy);
+    final items = shareMessages(_all, busy: chat.status.isBusy);
     final choices = {for (final item in items) item.id: item};
     final anchor = choices[id];
     if (anchor == null || _selecting) return;
@@ -399,12 +436,23 @@ class _AiChatPaneState extends State<AiChatPane> {
   }
 
   Widget _transcript() {
-    final messages = widget.controller.messages;
+    final messages = _all;
     final busy = widget.controller.status.isBusy;
     // Keep one slot per assistant turn, including the submitted placeholder.
     // Tool messages and subsequent assistant chunks belong to that same slot.
     final rows = <({String key, AiMessage? message, String? userId})>[];
     String? userId;
+    DateTime? day;
+    final labels = <String, String>{};
+    void divider(String key, String text) {
+      labels[key] = text;
+      rows.add((key: key, message: null, userId: null));
+    }
+
+    void topic() {
+      if (widget.topics.contains(userId)) divider('topic-$userId', '新话题');
+    }
+
     var hasReply = false;
     for (final message in messages) {
       if (message.role == AiRole.tool) continue;
@@ -414,7 +462,16 @@ class _AiChatPaneState extends State<AiChatPane> {
         rows.add((key: 'reply-$userId', message: message, userId: userId));
       } else {
         if (message.role == AiRole.user) {
+          topic();
           userId = message.id;
+          final time = message.createdAt?.toLocal();
+          if (time != null && day != dateOnly(time)) {
+            day = dateOnly(time);
+            divider(
+              'date-$userId',
+              day == dateOnly(DateTime.now()) ? '今天' : dateKey(day),
+            );
+          }
           hasReply = false;
         }
         rows.add((
@@ -424,6 +481,7 @@ class _AiChatPaneState extends State<AiChatPane> {
         ));
       }
     }
+    topic();
     if (busy && !hasReply) {
       rows.add((key: 'reply-$userId', message: null, userId: userId));
     }
@@ -436,13 +494,45 @@ class _AiChatPaneState extends State<AiChatPane> {
         parent: ScrollConfiguration.of(context).getScrollPhysics(context),
       ),
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 2),
-      itemCount: rows.length,
+      itemCount: rows.length + (widget.loadEarlier == null ? 0 : 1),
       findChildIndexCallback: (key) {
         final index = rows.indexWhere((row) => ValueKey(row.key) == key);
         return index < 0 ? null : rows.length - 1 - index;
       },
       itemBuilder: (context, index) {
+        if (index == rows.length) {
+          return Center(
+            child: TextButton(
+              onPressed: widget.loadEarlier,
+              child: const Text('加载更早的消息'),
+            ),
+          );
+        }
         final row = rows[rows.length - 1 - index];
+        if (labels[row.key] case final label?) {
+          final topic = label == '新话题';
+          final line = Expanded(
+            child: Divider(color: context.colors.lineSoft, height: 1),
+          );
+          return Padding(
+            key: ValueKey(row.key),
+            padding: const EdgeInsets.symmetric(vertical: 14),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (topic) line,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: Text(
+                    label,
+                    style: TextStyle(fontSize: 12, color: context.colors.muted),
+                  ),
+                ),
+                if (topic) line,
+              ],
+            ),
+          );
+        }
         final message = row.message;
         final seen = _sentId != null && row.userId == _sentId ? _seen : null;
         if (message == null || message.role == AiRole.assistant) {

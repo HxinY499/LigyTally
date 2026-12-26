@@ -247,6 +247,18 @@ class _AiSettingsScreenState extends ConsumerState<AiSettingsScreen> {
         ],
       ),
       if (model != null) ...platforms,
+      Padding(
+        padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+        child: Text(
+          '开始输入或直接发送时，芝麻可能调用所选模型概括旧对话并产生费用。摘要不包含草稿和图片。',
+          style: TextStyle(
+            color: context.colors.muted,
+            fontSize: 12,
+            height: 1.5,
+          ),
+        ),
+      ),
+
       if (_memoryParagraph.isNotEmpty) ...[
         const SizedBox(height: 18),
         const SectionLabel('记忆'),

@@ -16,6 +16,7 @@ import 'package:ligy_tally/core/database/app_database.dart';
 import 'package:ligy_tally/core/media/image_storage.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ai/application/ai_entry.dart';
+import 'package:ligy_tally/features/ai/application/ai_context.dart';
 import 'package:ligy_tally/features/ai/application/ai_message_share.dart';
 import 'package:ligy_tally/features/ai/application/ai_questions.dart';
 import 'package:ligy_tally/features/ai/application/ai_settings.dart';
@@ -195,6 +196,32 @@ Future<void> _cacheAvatars(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('打开页面、外部预填、点击和空白不触发摘要，首个有效编辑才触发', (tester) async {
+    final controller = UseChatController(provider: _ScriptProvider());
+    addTearDown(controller.dispose);
+    var count = 0;
+    await tester.pumpWidget(
+      _host(
+        Scaffold(
+          body: AiChatPane(
+            controller: controller,
+            entry: const AiEntry(question: '预填内容'),
+            onTyping: () => count++,
+          ),
+        ),
+      ),
+    );
+    final field = find.byType(TextField);
+    await tester.tap(field);
+    await tester.enterText(field, '  ');
+    await tester.pumpAndSettle();
+    expect(count, 0);
+    await tester.enterText(field, '午饭');
+    await tester.enterText(field, '午饭35');
+    await tester.pumpAndSettle();
+    expect(count, 1);
+  });
+
   testWidgets('输入区逐题答复，返回修改，单选自填互斥，多选可追加文字', (tester) async {
     tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
         FakeAccessibilityFeatures(disableAnimations: true);
@@ -1081,7 +1108,7 @@ void main() {
     expect(find.byTooltip('思考强度').hitTestable(), findsOneWidget);
   });
 
-  testWidgets('配置 Key 后可以打开会话列表', (tester) async {
+  testWidgets('配置 Key 后可以打开聊天记录', (tester) async {
     await pumpConfigured(tester, const Size(390, 844));
     expect(find.byTooltip('切换模型'), findsOneWidget);
     expect(find.byTooltip('思考强度'), findsOneWidget);
@@ -1094,24 +1121,23 @@ void main() {
     expect(find.byType(ZhimaHeading), findsOneWidget);
     expect(find.text('我会先查账单，记账或删除前请你确认。'), findsNothing);
     expect(find.text('AI 可能出错，请核对金额和分类'), findsNothing);
-    expect(find.byTooltip('会话列表'), findsOneWidget);
-    expect(find.byIcon(FLucideIcons.history), findsOneWidget);
-    expect(find.byTooltip('新建会话'), findsOneWidget);
-    expect(find.byIcon(FLucideIcons.messageSquarePlus), findsOneWidget);
+    expect(find.byTooltip('聊天记录'), findsOneWidget);
+    expect(find.byIcon(FLucideIcons.search), findsOneWidget);
+    expect(find.byTooltip('开启新话题'), findsNothing);
     expect(find.text('新会话'), findsNothing);
     expect(find.text('芝麻'), findsOneWidget);
     expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
-    await tester.tap(find.byTooltip('会话列表'));
+    await tester.tap(find.byTooltip('聊天记录'));
     await tester.pumpAndSettle();
 
-    expect(find.text('会话'), findsOneWidget);
+    expect(find.text('聊天记录'), findsOneWidget);
     expect(find.text('新建'), findsNothing);
-    expect(find.text('还没有会话'), findsOneWidget);
+    expect(find.text('还没有聊天记录'), findsOneWidget);
     expect(find.text('新会话'), findsNothing);
     expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
-    Navigator.of(tester.element(find.text('会话'))).pop();
+    Navigator.of(tester.element(find.text('聊天记录'))).pop();
     await tester.pumpAndSettle();
     expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
@@ -1166,7 +1192,7 @@ void main() {
     await store.writeActiveThreadId('rent');
   }
 
-  testWidgets('输入、自动保存都保留空草稿，首发才收起页头并登记会话，新建反向展开', (tester) async {
+  testWidgets('输入不落盘，首发收起页头，手动切话题保留记录', (tester) async {
     await pumpConfigured(tester, const Size(390, 844));
     final store = PrefsChatThreadStore();
     final pane = find.byType(AiChatPane);
@@ -1181,7 +1207,7 @@ void main() {
       expect(height(), kAppHeaderExpandedHeight);
       expect(tester.getTopLeft(title).dx, kAppHeaderGutter);
       expect(
-        tester.getCenter(find.byTooltip('会话列表')).dy,
+        tester.getCenter(find.byTooltip('聊天记录')).dy,
         closeTo(tester.getCenter(title).dy, 0.5),
       );
     }
@@ -1207,9 +1233,11 @@ void main() {
     expect(height(), allOf(greaterThan(56), lessThan(88)));
     expect(fontSize(), allOf(greaterThan(20), lessThan(28)));
     expect(find.byType(ZhimaHeading), findsOneWidget);
-    final id = (await store.listThreads()).single.id;
-    expect(await store.readActiveThreadId(), id);
-    expect((await store.load(id))!.messages.single.text, '今天吃了什么？');
+    final timeline = ProviderScope.containerOf(
+      tester.element(pane),
+      listen: false,
+    ).read(aiContextProvider);
+    expect((await timeline.page()).messages.single.text, '今天吃了什么？');
 
     await tester.pump(const Duration(milliseconds: 150));
     expect(height(), kAppHeaderHeight);
@@ -1221,97 +1249,29 @@ void main() {
     await tester.pumpAndSettle();
     expect(height(), kAppHeaderHeight);
 
-    await tester.tap(find.byTooltip('新建会话'));
-    await tester.pump();
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 80));
-    expect(height(), allOf(greaterThan(56), lessThan(88)));
-    await tester.pumpAndSettle();
-    expectExpanded();
-    expect(find.byType(ZhimaHeading), findsOneWidget);
-    expect((await store.listThreads()).single.id, id);
-    expect(await store.readActiveThreadId(), id);
-    final next = tester.widget<AiChatPane>(pane).controller;
-    expect(next.messages, isEmpty);
-    next.setProvider(_ScriptProvider());
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
-    expect(await store.load(next.conversation.id), isNull);
-    await tester.tap(find.text('近30天「餐饮」花了多少？'));
+    await tester.tap(find.byTooltip('开启新话题'));
     await tester.pumpAndSettle();
     expect(height(), kAppHeaderHeight);
-    expect(await store.listThreads(), hasLength(2));
-    expect(await store.readActiveThreadId(), next.conversation.id);
+    expect(find.text('新话题'), findsOneWidget);
+    expect(find.text('今天吃了什么？'), findsOneWidget);
+    expect((await timeline.page()).topics, contains(chat.messages.first.id));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('历史会话打开即紧凑，未发送的草稿退出后仍恢复原会话', (tester) async {
+  testWidgets('旧会话合并为单一时间流，切话题仍保留输入草稿', (tester) async {
     await pumpConfigured(tester, const Size(320, 640), prepare: seedThreads);
-    final store = PrefsChatThreadStore();
-    final pane = find.byType(AiChatPane);
-    expect(tester.getTopLeft(pane).dy, kAppHeaderHeight);
+    expect(find.text('上月餐饮花了多少？'), findsOneWidget);
     expect(find.text('房租是多少？'), findsOneWidget);
-    await tester.tap(find.byTooltip('新建会话'));
+    expect(find.text('2026-11-02'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '还没发出去');
+    await tester.tap(find.byTooltip('开启新话题'));
     await tester.pumpAndSettle();
-    final draft = tester.widget<AiChatPane>(pane).controller;
-    await tester.enterText(find.byType(TextField), '还没发送');
+    expect(find.text('还没发出去'), findsOneWidget);
+    expect(find.text('新话题'), findsOneWidget);
+    await tester.tap(find.byTooltip('开启新话题'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('新建会话'));
-    await tester.pumpAndSettle();
-    expect(find.text('还没发送'), findsOneWidget);
-    await tester.tap(find.byTooltip('会话列表'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('删除会话'), findsNWidgets(2));
-    expect(find.text('新会话'), findsNothing);
-    expect(find.text('房租是多少？'), findsOneWidget);
-    Navigator.of(tester.element(find.text('会话'))).pop();
-    await tester.pumpAndSettle();
-    final draftId = draft.conversation.id;
-    draft.setProvider(_ScriptProvider());
-    await tester.pump();
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
-    expect(await store.load(draftId), isNull);
-    expect(await store.readActiveThreadId(), 'rent');
-    expect(await store.listThreads(), hasLength(2));
-  });
-
-  testWidgets('关闭动画后首发直接收起，删除最后一条会话回到未保存的欢迎页', (tester) async {
-    tester.binding.platformDispatcher.accessibilityFeaturesTestValue =
-        FakeAccessibilityFeatures(disableAnimations: true);
-    addTearDown(
-      tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue,
-    );
-    await pumpConfigured(
-      tester,
-      const Size(390, 844),
-      home: const AiChatScreen(entry: AiEntry(question: '帮我看一下这笔账')),
-    );
-    final store = PrefsChatThreadStore();
-    final pane = find.byType(AiChatPane);
-    expect(tester.getTopLeft(pane).dy, kAppHeaderExpandedHeight);
-    expect(await store.listThreads(), isEmpty);
-    final chat = tester.widget<AiChatPane>(pane).controller;
-    chat.setProvider(_ScriptProvider());
-    await tester.tap(find.byTooltip('发送'));
-    await tester.pump();
-    await tester.pump();
-    expect(tester.getTopLeft(pane).dy, kAppHeaderHeight);
-    await tester.pumpAndSettle();
-    expect((await store.listThreads()).single.title, '帮我看一下这笔账');
-    await tester.tap(find.byTooltip('会话列表'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('删除会话'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('删除会话'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ZhimaHeading), findsOneWidget);
-    expect(tester.getTopLeft(pane).dy, kAppHeaderExpandedHeight);
-    expect(await store.readActiveThreadId(), isNull);
-    expect(await store.listThreads(), isEmpty);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump(Duration.zero);
+    expect(find.text('新话题'), findsOneWidget);
   });
 
   testWidgets('底栏芝麻原地选择消息，取消和系统返回都先退出多选', (tester) async {
@@ -1339,7 +1299,7 @@ void main() {
       expect(tester.state(pane), same(original));
       expect(find.text('选择对话'), findsOneWidget);
       expect(find.text('明细'), findsNothing);
-      expect(find.byTooltip('会话列表'), findsNothing);
+      expect(find.byTooltip('聊天记录'), findsNothing);
       expect(find.byType(TextField), findsNothing);
       expect(find.text('文本').hitTestable(), findsOneWidget);
       expect(find.text('图片').hitTestable(), findsOneWidget);
@@ -1357,13 +1317,13 @@ void main() {
       expect(find.text('选择对话'), findsNothing);
       expect(find.text('明细'), findsOneWidget);
       expect(find.text('还没写完'), findsOneWidget);
-      expect(find.byTooltip('会话列表'), findsOneWidget);
+      expect(find.byTooltip('聊天记录'), findsOneWidget);
     }
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('底栏芝麻页开关会话列表、切换和新建会话都不出现返回按钮', (tester) async {
+  testWidgets('底栏芝麻页开关聊天记录、切话题不出现返回按钮', (tester) async {
     const shares = MethodChannel('com.ligy.ligy_tally/image_shares');
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(shares, (call) async => null);
@@ -1384,42 +1344,28 @@ void main() {
     expect(find.byTooltip('返回'), findsNothing);
     expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
-    await tester.tap(find.byTooltip('会话列表'));
+    await tester.tap(find.byTooltip('聊天记录'));
     await tester.pumpAndSettle();
-    expect(find.text('会话'), findsOneWidget);
+    expect(find.text('聊天记录'), findsOneWidget);
     expect(find.byTooltip('返回'), findsNothing);
     expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
-    Navigator.of(tester.element(find.text('会话'))).pop();
+    Navigator.of(tester.element(find.text('聊天记录'))).pop();
     await tester.pumpAndSettle();
-    expect(find.text('会话'), findsNothing);
+    expect(find.text('聊天记录'), findsNothing);
     expect(find.byTooltip('返回'), findsNothing);
     expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
-    await tester.tap(find.byTooltip('会话列表'));
+    await tester.tap(find.byTooltip('开启新话题'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('上月餐饮花了多少？'));
-    await tester.pumpAndSettle();
-    expect(find.text('会话'), findsNothing);
-    expect(find.text('上月餐饮花了多少？'), findsWidgets);
+    expect(find.text('新话题'), findsOneWidget);
     expect(find.byTooltip('返回'), findsNothing);
-    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
-
-    await tester.tap(find.byTooltip('新建会话'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ZhimaHeading), findsOneWidget);
-    expect(find.text('新会话'), findsNothing);
-    final store = PrefsChatThreadStore();
-    expect(await store.readActiveThreadId(), 'food');
-    expect(await store.listThreads(), hasLength(2));
-    expect(find.byTooltip('返回'), findsNothing);
-    expect(find.byIcon(FLucideIcons.chevronLeft), findsNothing);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('推入的芝麻对话在会话列表开关后仍能返回', (tester) async {
+  testWidgets('推入的芝麻对话在聊天记录开关后仍能返回', (tester) async {
     await pumpConfigured(
       tester,
       const Size(390, 844),
@@ -1441,14 +1387,14 @@ void main() {
     await tester.tap(find.text('打开芝麻'));
     await tester.pumpAndSettle();
     expect(find.byTooltip('返回'), findsOneWidget);
-    expect(find.byIcon(FLucideIcons.messageSquarePlus), findsOneWidget);
+    expect(find.byIcon(FLucideIcons.messageSquarePlus), findsNothing);
 
-    await tester.tap(find.byTooltip('会话列表'));
+    await tester.tap(find.byTooltip('聊天记录'));
     await tester.pumpAndSettle();
-    expect(find.text('会话'), findsOneWidget);
+    expect(find.text('聊天记录'), findsOneWidget);
     expect(find.byTooltip('返回'), findsOneWidget);
 
-    Navigator.of(tester.element(find.text('会话'))).pop();
+    Navigator.of(tester.element(find.text('聊天记录'))).pop();
     await tester.pumpAndSettle();
     expect(find.byTooltip('返回'), findsOneWidget);
 
@@ -1461,42 +1407,25 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
-  testWidgets('会话列表可以切换、高亮当前会话，并进入选择', (tester) async {
+  testWidgets('聊天记录支持关键词筛选和单轮删除', (tester) async {
     await pumpConfigured(tester, const Size(390, 844), prepare: seedThreads);
-
-    expect(find.byType(ZhimaHeading), findsNothing);
-    expect(find.text('房租是多少？'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('会话列表'));
+    await tester.tap(find.byTooltip('聊天记录'));
     await tester.pumpAndSettle();
-
-    expect(find.text('会话'), findsOneWidget);
-    expect(find.text('选择'), findsOneWidget);
-    expect(find.text('房租是多少？'), findsNWidgets(2));
+    await tester.enterText(find.byType(TextField).last, '房租');
+    await tester.pumpAndSettle();
+    final sheet = find.byType(BottomSheet);
+    expect(
+      find.descendant(of: sheet, matching: find.text('上月餐饮花了多少？')),
+      findsNothing,
+    );
+    await tester.tap(find.descendant(of: sheet, matching: find.text('房租是多少？')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除这轮对话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除').last);
+    await tester.pumpAndSettle();
+    expect(find.text('房租是多少？'), findsNothing);
     expect(find.text('上月餐饮花了多少？'), findsOneWidget);
-    expect(find.text('当前'), findsNothing);
-    expect(find.byTooltip('删除会话'), findsNWidgets(2));
-
-    await tester.tap(find.text('上月餐饮花了多少？'));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(ZhimaHeading), findsNothing);
-    expect(find.text('上月餐饮花了多少？'), findsWidgets);
-
-    await tester.tap(find.byTooltip('会话列表'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('选择'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('已选择 0'), findsOneWidget);
-    expect(find.text('全选'), findsOneWidget);
-    expect(find.text('取消'), findsOneWidget);
-
-    await tester.tap(find.text('房租是多少？'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('已选择 1'), findsOneWidget);
-    expect(find.text('删除 1'), findsOneWidget);
   });
 
   testWidgets('生成中过程默认收起，手动展开后完成时保持打开', (tester) async {

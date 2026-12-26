@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
@@ -10,9 +9,7 @@ import 'package:forui/forui.dart';
 import '../../../core/branding/app_brand.dart';
 import '../../../core/database/app_database.dart';
 import '../../../core/theme/app_density.dart';
-import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/ledger_date.dart';
 import '../../../shared/widgets/app_widgets.dart';
 import '../../ledger/application/providers.dart';
 import '../application/ai_approval.dart';
@@ -20,7 +17,8 @@ import '../application/ai_chat_session.dart';
 import '../application/ai_entry.dart';
 import '../application/ai_insights.dart';
 import '../application/ai_settings.dart';
-import '../data/ai_chat_store.dart';
+import '../application/ai_context.dart';
+import 'ai_history_sheet.dart';
 import 'ai_bill_confirm_dialog.dart';
 import 'ai_category_confirm_content.dart';
 import 'ai_chat_images.dart';
@@ -72,13 +70,14 @@ class AiChatScreen extends ConsumerStatefulWidget {
 
 class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   final ToolApprovalCoordinator _approval = ToolApprovalCoordinator();
-  final PrefsChatThreadStore _store = PrefsChatThreadStore();
-
   AiChatSession? _session;
   AiSettings? _settings;
-  // 只有已发过消息的会话才有历史记录。草稿的临时 ID 只存在 controller 里。
-  String? _threadId;
-  VoidCallback? _detachStore;
+  bool _empty = true;
+  final Set<String> _topics = {};
+  int? _before;
+  bool _paging = false;
+  final List<AiMessage> _older = [];
+
   bool _loading = true;
   Object? _error;
   int _generation = 0;
@@ -106,38 +105,14 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   void _disposeSession() {
     final session = _session;
     if (session != null) {
-      // 切会话/退出页面时先把正在流的回复收尾，避免只存下一半消息。
       if (session.chat.status.isBusy) session.chat.stop();
-      _detachStore?.call();
-      _detachStore = null;
+      session.chat.removeListener(_onChat);
       session.dispose();
       _session = null;
-      return;
     }
-    _detachStore?.call();
-    _detachStore = null;
   }
 
-  Future<AiConversation> _restoreConversation(String? id) async {
-    if (id == null) {
-      final threads = await _store.listThreads();
-      final activeId = await _store.readActiveThreadId();
-      id = threads.any((thread) => thread.id == activeId)
-          ? activeId
-          : threads.firstOrNull?.id;
-    }
-    final saved = id == null ? null : await _store.load(id);
-    if (saved != null && saved.messages.isNotEmpty) return saved;
-    return AiConversation.empty(_store.newThreadId());
-  }
-
-  Future<void> _initialize({String? threadId, bool newDraft = false}) async {
-    // 从设置返回时保持当前草稿，避免回到上一次真正发送过消息的会话。
-    if (newDraft || threadId != null) _entry = null;
-    final draft =
-        newDraft ||
-        _entry != null ||
-        (threadId == null && _session != null && _threadId == null);
+  Future<void> _initialize() async {
     final generation = ++_generation;
     _disposeSession();
     if (mounted) {
@@ -158,15 +133,15 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
           _settings = settings;
           _model = settings.model;
           _reasoning = settings.reasoning;
-          _threadId = null;
+          _empty = true;
           _loading = false;
         });
         return;
       }
 
-      final initial = draft
-          ? AiConversation.empty(_store.newThreadId())
-          : await _restoreConversation(threadId);
+      final timeline = ref.read(aiContextProvider);
+      final page = await timeline.page();
+      final initial = AiConversation(id: 'zhima', messages: page.messages);
       if (!mounted || generation != _generation) return;
       final session = await AiChatSession.create(
         database: ref.read(databaseProvider),
@@ -174,18 +149,29 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
         settings: settings,
         initial: initial,
         approval: _approval,
+        contextService: timeline,
       );
       if (!mounted || generation != _generation) {
         session.dispose();
         return;
       }
       _session = session;
-      _threadId = initial.messages.isEmpty ? null : initial.id;
-      if (_threadId != null) {
-        await _store.writeActiveThreadId(initial.id);
-        if (!mounted || generation != _generation) return;
-      }
-      _detachStore = _attachAll(session.chat, initial.id);
+      _empty = initial.messages.isEmpty;
+      _older.clear();
+      _topics
+        ..clear()
+        ..addAll(page.topics);
+      _before = page.hasMore ? page.turns.first.seq : null;
+      session.chat.addListener(_onChat);
+      session.onSaveError = () {
+        if (mounted) {
+          showAppToast(
+            context,
+            message: '聊天记录保存失败，请检查可用空间',
+            level: AppToastLevel.error,
+          );
+        }
+      };
       final entry = _entry;
       final automaticImage =
           entry != null &&
@@ -195,7 +181,6 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       if (firstOpen &&
           widget.active &&
           entry != null &&
-          initial.messages.isEmpty &&
           (entry.analyzeNow || automaticImage) &&
           ModalRoute.of(context)?.isCurrent == true) {
         // 只在点击「芝麻解读」或已选择自动识别时触发。返回设置和重试初始化不重发。
@@ -257,101 +242,81 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     if (mounted) await _initialize();
   }
 
-  Future<void> _newConversation() async {
-    // 重复点新建不清空正在编辑的草稿。
-    if (_session != null && _threadId == null) return;
-    await _initialize(newDraft: true);
-  }
-
-  /// attachStore 在流式期间不保存（等一轮结束才落盘），长思考/长回复中途
-  /// App 被杀就会丢掉刚发出去的消息。这里在用户消息一提交就补一次保存，
-  /// 把丢失窗口缩到「只有 AI 的半截回复」。
-  VoidCallback _attachAll(UseChatController chat, String threadId) {
-    final detachStore = attachStore(chat, _store, threadId);
-    final savedUserIds = <String>{};
-    void earlySave() {
-      final messages = chat.messages;
-      if (messages.isEmpty) return;
-      final last = messages.last;
-      if (last.role != AiRole.user) return;
-      if (!savedUserIds.add(last.id)) return;
-      unawaited(_store.save(threadId, chat.conversation));
-      if (_threadId == null) {
-        // 普通提问、快捷问题、外部引用和图片都在首次提交后才成为会话。
-        setState(() {
-          _threadId = threadId;
-          _entry = null;
-        });
-        unawaited(_store.writeActiveThreadId(threadId));
-      }
+  void _onChat() {
+    final chat = _session?.chat;
+    if (!mounted || chat == null) return;
+    if (chat.status.isBusy) _entry = null;
+    if (_empty != chat.messages.isEmpty) {
+      setState(() => _empty = chat.messages.isEmpty);
     }
-
-    chat.addListener(earlySave);
-    return () {
-      chat.removeListener(earlySave);
-      detachStore();
-    };
   }
 
-  Future<void> _openConversationSheet() async {
-    final threads = await _store.listThreads();
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
+  Future<void> _loadEarlier() async {
+    final session = _session;
+    if (_paging || session == null || _before == null) return;
+    _paging = true;
+    try {
+      final page = await session.timeline.page(before: _before);
+      if (!mounted || _session != session) return;
+      setState(() {
+        _older.insertAll(0, page.messages);
+        _topics.addAll(page.topics);
+        _before = page.hasMore ? page.turns.first.seq : null;
+      });
+    } on Object {
+      if (mounted) showAppToast(context, message: '加载更早的消息失败');
+    } finally {
+      _paging = false;
+    }
+  }
+
+  Future<void> _newTopic() async {
+    final session = _session;
+    if (session == null || session.chat.status.isBusy) return;
+    final user = session.chat.messages
+        .where((m) => m.role == AiRole.user)
+        .lastOrNull;
+    if (user == null || _topics.contains(user.id)) return;
+    try {
+      await session.timeline.newTopic();
+      if (!mounted || _session != session) return;
+      setState(() {
+        _topics.add(user.id);
+        session.contextTurns = null;
+        // 切换话题后不保留上一轮的重试入口。
+        if (session.chat.error != null) {
+          session.chat.load(session.chat.conversation);
+        }
+      });
+    } on Object {
+      if (mounted) showAppToast(context, message: '开启新话题失败');
+    }
+  }
+
+  Future<void> _history() async {
+    final session = _session;
+    if (session == null) return;
+    final changed = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => _ConversationSheet(
-        threads: threads,
-        activeId: _threadId,
-        onSelect: (thread) {
-          Navigator.of(sheetContext).pop();
-          if (thread.id != _threadId) {
-            unawaited(_initialize(threadId: thread.id));
-          }
-        },
-        onDelete: (thread) {
-          Navigator.of(sheetContext).pop();
-          unawaited(_deleteThreads([thread]));
-        },
-        onDeleteMany: _deleteThreads,
-      ),
+      builder: (_) =>
+          AiHistorySheet(timeline: session.timeline, chat: session.chat),
     );
-  }
-
-  /// 删掉这些会话。当前会话在其中时先卸掉 controller，避免删完又被写回。
-  ///
-  /// 返回是否真的删了，会话列表据此收起多选。
-  Future<bool> _deleteThreads(List<ChatThread> threads) async {
-    if (threads.isEmpty || !mounted) return false;
-    final confirmed = await showAppConfirmDialog(
-      context,
-      message: threads.length == 1
-          ? '删除会话「${threads.single.title}」？账单数据不会被删除。'
-          : '删除这 ${threads.length} 个会话？账单数据不会被删除。',
-      confirmLabel: '删除会话',
-    );
-    if (!confirmed || !mounted) return false;
-    final ids = threads.map((thread) => thread.id).toSet();
-    final deletingActive = _threadId != null && ids.contains(_threadId);
-    if (deletingActive) {
-      _disposeSession();
-      if (mounted) setState(() => _loading = true);
-    }
-    try {
-      await _store.deleteAll(ids);
-    } on Object catch (error) {
-      if (!mounted) return false;
-      showAppToast(
-        context,
-        message: '删除会话失败：$error',
-        level: AppToastLevel.error,
-      );
-      await _initialize();
-      return false;
-    }
-    if (!mounted) return true;
-    if (deletingActive) await _initialize();
-    return true;
+    if (!mounted || _session != session || changed != true) return;
+    final page = await session.timeline.page();
+    if (!mounted || _session != session || session.chat.status.isBusy) return;
+    setState(() {
+      _older.clear();
+      _topics
+        ..clear()
+        ..addAll(page.topics);
+      _before = page.hasMore ? page.turns.first.seq : null;
+      _empty = page.turns.isEmpty;
+      session.contextTurns = null;
+      session.chat.load(AiConversation(id: 'zhima', messages: page.messages));
+    });
   }
 
   String _friendlyError(Object error) {
@@ -455,15 +420,19 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       ),
       if (_settings?.hasKey == true) ...[
         AppHeaderAction(
-          icon: FLucideIcons.history,
-          tooltip: '会话列表',
-          onTap: _loading ? null : () => unawaited(_openConversationSheet()),
+          icon: FLucideIcons.search,
+          tooltip: '聊天记录',
+          onTap: _loading ? null : _history,
         ),
-        AppHeaderAction(
-          icon: FLucideIcons.messageSquarePlus,
-          tooltip: '新建会话',
-          onTap: _loading ? null : () => unawaited(_newConversation()),
-        ),
+        if (!_empty && _session != null)
+          ListenableBuilder(
+            listenable: _session!.chat,
+            builder: (context, _) => AppHeaderAction(
+              icon: FLucideIcons.messageSquarePlus,
+              tooltip: '开启新话题',
+              onTap: _session!.chat.status.isBusy ? null : _newTopic,
+            ),
+          ),
       ],
     ];
     final Widget body;
@@ -480,6 +449,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
     } else {
       body = _ChatBody(
         session: _session!,
+        older: _older,
+        topics: _topics,
+        loadEarlier: _before == null ? null : _loadEarlier,
         onSelectingChanged: (selecting) {
           setState(() => _selecting = selecting);
           widget.onSelectingChanged?.call(selecting);
@@ -497,7 +469,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       body: AppTopBar(
         title: kAiAssistantName,
         showHeader: !_selecting,
-        expanded: _threadId == null,
+        expanded: _empty,
         actions: actions,
         body: context.colors.hasWallpaper
             ? ColoredBox(
@@ -557,6 +529,9 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 class _ChatBody extends StatelessWidget {
   const _ChatBody({
     required this.session,
+    required this.older,
+    required this.topics,
+    required this.loadEarlier,
     required this.onSelectingChanged,
     required this.entry,
     required this.model,
@@ -568,6 +543,9 @@ class _ChatBody extends StatelessWidget {
   });
 
   final AiChatSession session;
+  final List<AiMessage> older;
+  final Set<String> topics;
+  final VoidCallback? loadEarlier;
   final ValueChanged<bool> onSelectingChanged;
   final AiEntry? entry;
   final String model;
@@ -583,6 +561,11 @@ class _ChatBody extends StatelessWidget {
       AiChatPane(
         key: ObjectKey(session.chat),
         controller: session.chat,
+        older: older,
+        topics: topics,
+        loadEarlier: loadEarlier,
+        onTyping: session.typing,
+        contextTurns: () => session.contextTurns,
         questions: session.questions,
         onSelectingChanged: onSelectingChanged,
         entry: entry,
@@ -869,417 +852,6 @@ class _NewConversationState extends State<_NewConversation> {
   }
 }
 
-/// 会话列表底部浮层。
-///
-/// 底色跟 AI 页是同一块画布，只有当前会话浮成一张白卡片。
-/// 只负责展示和回调；删除确认、切换会话、创建会话都由页面状态层处理，
-/// 避免浮层关闭后还在操作已经卸载的 context。
-class _ConversationSheet extends StatefulWidget {
-  const _ConversationSheet({
-    required this.threads,
-    required this.activeId,
-    required this.onSelect,
-    required this.onDelete,
-    required this.onDeleteMany,
-  });
-
-  final List<ChatThread> threads;
-  final String? activeId;
-  final ValueChanged<ChatThread> onSelect;
-  final ValueChanged<ChatThread> onDelete;
-  final Future<bool> Function(List<ChatThread> threads) onDeleteMany;
-
-  @override
-  State<_ConversationSheet> createState() => _ConversationSheetState();
-}
-
-class _ConversationSheetState extends State<_ConversationSheet> {
-  late final List<ChatThread> _threads = List.of(widget.threads);
-  final _selected = <String>{};
-  var _selecting = false;
-  var _busy = false;
-
-  bool get _allSelected =>
-      _threads.isNotEmpty && _selected.length == _threads.length;
-
-  void _toggle(ChatThread thread) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (!_selected.add(thread.id)) _selected.remove(thread.id);
-    });
-  }
-
-  void _toggleAll() {
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (_allSelected) {
-        _selected.clear();
-      } else {
-        _selected
-          ..clear()
-          ..addAll(_threads.map((thread) => thread.id));
-      }
-    });
-  }
-
-  Future<void> _deleteSelected() async {
-    final chosen = [
-      for (final thread in _threads)
-        if (_selected.contains(thread.id)) thread,
-    ];
-    if (chosen.isEmpty || _busy) return;
-    setState(() => _busy = true);
-    final deleted = await widget.onDeleteMany(chosen);
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      if (!deleted) return;
-      final ids = chosen.map((thread) => thread.id).toSet();
-      _threads.removeWhere((thread) => ids.contains(thread.id));
-      _selected.clear();
-      if (_threads.isEmpty) _selecting = false;
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return SafeArea(
-      top: false,
-      child: SizedBox(
-        height: MediaQuery.sizeOf(context).height * 0.62,
-        child: Material(
-          color: colors.canvasBase,
-          borderRadius: context.radii.sheetTop,
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            children: [
-              const SizedBox(height: 10),
-              Container(
-                width: 36,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.line,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 16, 4),
-                child: _selecting
-                    ? Row(
-                        children: [
-                          _SheetTextButton(
-                            label: _allSelected ? '取消全选' : '全选',
-                            onTap: _busy ? null : _toggleAll,
-                          ),
-                          Expanded(
-                            child: Text(
-                              '已选择 ${_selected.length}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 16,
-                                height: 1.2,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: AppText.tracking(16),
-                                color: colors.ink,
-                              ),
-                            ),
-                          ),
-                          _SheetTextButton(
-                            label: '取消',
-                            onTap: _busy
-                                ? null
-                                : () => setState(() {
-                                    _selecting = false;
-                                    _selected.clear();
-                                  }),
-                          ),
-                        ],
-                      )
-                    : Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              '会话',
-                              style: TextStyle(
-                                fontSize: 17,
-                                height: 1.2,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: AppText.tracking(17),
-                                color: colors.ink,
-                              ),
-                            ),
-                          ),
-                          if (_threads.isNotEmpty)
-                            _QuietChip(
-                              label: '选择',
-                              onTap: () => setState(() => _selecting = true),
-                            ),
-                        ],
-                      ),
-              ),
-              Expanded(
-                child: _threads.isEmpty
-                    ? Center(
-                        child: Text(
-                          '还没有会话',
-                          style: TextStyle(fontSize: 14, color: colors.muted),
-                        ),
-                      )
-                    : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
-                        itemCount: _threads.length,
-                        itemBuilder: (context, index) {
-                          final thread = _threads[index];
-                          final active = thread.id == widget.activeId;
-                          final selected = _selected.contains(thread.id);
-                          return _ThreadRow(
-                            thread: thread,
-                            active: active,
-                            selecting: _selecting,
-                            selected: selected,
-                            onTap: () {
-                              if (_selecting) {
-                                _toggle(thread);
-                              } else {
-                                widget.onSelect(thread);
-                              }
-                            },
-                            onLongPress: _selecting
-                                ? null
-                                : () {
-                                    HapticFeedback.selectionClick();
-                                    setState(() {
-                                      _selecting = true;
-                                      _selected.add(thread.id);
-                                    });
-                                  },
-                            onDelete: () => widget.onDelete(thread),
-                          );
-                        },
-                      ),
-              ),
-              if (_selecting)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 44,
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colors.danger,
-                        disabledBackgroundColor: colors.fill,
-                        foregroundColor: colors.onAction,
-                        disabledForegroundColor: colors.inactive,
-                        shape: context.radii.blockShape(),
-                      ),
-                      onPressed: _selected.isEmpty || _busy
-                          ? null
-                          : () => unawaited(_deleteSelected()),
-                      child: Text(
-                        _selected.isEmpty ? '删除' : '删除 ${_selected.length}',
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ThreadRow extends StatelessWidget {
-  const _ThreadRow({
-    required this.thread,
-    required this.active,
-    required this.selecting,
-    required this.selected,
-    required this.onTap,
-    required this.onLongPress,
-    required this.onDelete,
-  });
-
-  final ChatThread thread;
-  final bool active;
-  final bool selecting;
-  final bool selected;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final lifted = selecting ? selected : active;
-    final time = thread.updatedAt == null
-        ? null
-        : _threadTime(thread.updatedAt!);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Material(
-        color: lifted ? colors.surface : Colors.transparent,
-        shape: context.radii.cardShape(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          onLongPress: onLongPress,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(
-              selecting ? 12 : 14,
-              context.density.space(11),
-              selecting ? 14 : 4,
-              context.density.space(11),
-            ),
-            child: Row(
-              children: [
-                if (selecting) ...[
-                  _SelectMark(selected: selected),
-                  const SizedBox(width: 12),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        thread.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          height: 1.35,
-                          fontWeight: active
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                          letterSpacing: AppText.tracking(15),
-                          color: colors.ink,
-                        ),
-                      ),
-                      if (time != null) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          time,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.35,
-                            color: colors.muted,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                if (!selecting)
-                  IconButton(
-                    onPressed: onDelete,
-                    tooltip: '删除会话',
-                    visualDensity: VisualDensity.compact,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 36,
-                      height: 36,
-                    ),
-                    icon: Icon(
-                      FLucideIcons.trash2,
-                      size: 16,
-                      color: colors.inactive,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SelectMark extends StatelessWidget {
-  const _SelectMark({required this.selected});
-
-  final bool selected;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Container(
-      width: 20,
-      height: 20,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: selected ? colors.action : Colors.transparent,
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: selected ? colors.action : colors.line,
-          width: 1.5,
-        ),
-      ),
-      child: selected
-          ? Icon(FLucideIcons.check, size: 12, color: colors.onAction)
-          : null,
-    );
-  }
-}
-
-class _QuietChip extends StatelessWidget {
-  const _QuietChip({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return Material(
-      color: colors.fill,
-      borderRadius: context.radii.blockAll,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: colors.ink,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SheetTextButton extends StatelessWidget {
-  const _SheetTextButton({required this.label, required this.onTap});
-
-  final String label;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: onTap == null ? colors.inactive : colors.ink,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// 限流错误的展示文案：带上服务端返回的具体原因，用户才能分清
 /// 「并发超限，稍后再试」和「套餐额度已用完，几点重置」。
 String rateLimitText(LlmRateLimitException error) {
@@ -1305,16 +877,4 @@ String? _serverMessage(String body) {
   } on Object {
     return null;
   }
-}
-
-String _threadTime(DateTime value) {
-  final now = DateTime.now();
-  final day = dateOnly(value);
-  final today = dateOnly(now);
-  if (day == today) return '今天 ${formatClock(value)}';
-  if (day == today.subtract(const Duration(days: 1))) {
-    return '昨天 ${formatClock(value)}';
-  }
-  if (value.year == now.year) return '${value.month} 月 ${value.day} 日';
-  return '${value.year} 年 ${value.month} 月 ${value.day} 日';
 }

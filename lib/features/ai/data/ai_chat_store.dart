@@ -4,7 +4,7 @@ import 'package:flutter_ai_client/flutter_ai_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
-/// AI 会话只存在本机，支持多会话列表。
+/// 仅用于从旧版 SharedPreferences 迁移会话。
 ///
 /// 旧版本只有一个 `ai_chat_conversation_v1`，读取时会自动迁移成
 /// `ledger-ai-main` 会话，历史聊天不会因为这次升级丢掉。
@@ -21,6 +21,18 @@ class PrefsChatThreadStore implements ChatThreadStore {
   String _threadKey(String id) => '$_prefix$id';
 
   String newThreadId() => _uuid.v4();
+
+  Future<List<ChatThread>> migrationThreads() async {
+    final threads = await listThreads();
+    final ids = threads.map((t) => t.id).toSet();
+    // 旧索引可能只写入了一部分，迁移时还要查看未登记的会话。
+    for (final key in (await _prefs).getKeys()) {
+      if (!key.startsWith(_prefix) || key.endsWith('.corrupted')) continue;
+      final id = key.substring(_prefix.length);
+      if (ids.add(id)) threads.add(ChatThread(id: id, title: '历史会话'));
+    }
+    return threads;
+  }
 
   Future<String?> readActiveThreadId() async =>
       (await _prefs).getString(_activeKey);

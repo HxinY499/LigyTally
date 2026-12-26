@@ -14,7 +14,7 @@ AiToolCategory toolCategory(String toolName) => switch (toolName) {
   'get_category_breakdown' ||
   'get_spending_trend' ||
   'compare_periods' => AiToolCategory.stats,
-  'search_transactions' => AiToolCategory.search,
+  'search_transactions' || 'search_chat_history' => AiToolCategory.search,
   'save_transaction' || 'save_transactions' => AiToolCategory.write,
   'update_transaction' ||
   'update_transactions' ||

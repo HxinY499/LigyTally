@@ -24,6 +24,8 @@ class AiComposerBar extends StatefulWidget {
     required this.controller,
     this.entry,
     this.onDraftChanged,
+    this.onTyping,
+    this.contextTurns,
     this.hintText = '问问账本',
     this.onPickAttachment,
     this.model,
@@ -35,6 +37,8 @@ class AiComposerBar extends StatefulWidget {
   final UseChatController controller;
   final AiEntry? entry;
   final ValueChanged<bool>? onDraftChanged;
+  final VoidCallback? onTyping;
+  final int? Function()? contextTurns;
   final String hintText;
   final Future<List<FilePart>> Function()? onPickAttachment;
   final String? model;
@@ -52,6 +56,8 @@ class _AiComposerBarState extends State<AiComposerBar> {
   final GlobalKey _fieldKey = GlobalKey();
   final List<FilePart> _attachments = [];
   String? _reference;
+  bool _typed = false;
+  bool _entrySent = false;
 
   @override
   void initState() {
@@ -103,7 +109,9 @@ class _AiComposerBarState extends State<AiComposerBar> {
     unawaited(HapticFeedback.lightImpact());
     final staged = List<FilePart>.of(_attachments);
     final referenced = _reference != null;
-    final entry = widget.controller.messages.isEmpty ? widget.entry : null;
+    final entry = _entrySent ? null : widget.entry;
+    _entrySent = true;
+    _typed = false;
     _attachments.clear();
     _reference = null;
     _rebuild();
@@ -145,11 +153,12 @@ class _AiComposerBarState extends State<AiComposerBar> {
             ? null
             : AiContextUsageButton(
                 usage: usage,
+                contextTurns: widget.contextTurns?.call(),
                 contextTokens: aiModelById(widget.model ?? '')?.contextTokens,
               );
         final sharing =
             widget.entry?.images.isNotEmpty == true &&
-            widget.controller.messages.isEmpty &&
+            !_entrySent &&
             _attachments.isNotEmpty;
         final canSend =
             !busy && (_text.text.trim().isNotEmpty || _attachments.isNotEmpty);
@@ -326,6 +335,11 @@ class _AiComposerBarState extends State<AiComposerBar> {
     return TextField(
       key: _fieldKey,
       controller: _text,
+      onChanged: (value) {
+        final nonempty = value.trim().isNotEmpty;
+        if (nonempty && !_typed) widget.onTyping?.call();
+        _typed = nonempty;
+      },
       focusNode: _focus,
       minLines: 1,
       maxLines: expanded ? 8 : 1,

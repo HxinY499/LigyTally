@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:ligy_tally/features/ai/application/ai_context.dart';
+import 'package:ligy_tally/features/ai/data/ai_timeline_store.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_ai_client/flutter_ai_client.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +84,9 @@ void main() {
     approvals = ToolApprovalCoordinator();
     session = await AiChatSession.create(
       database: database,
+      contextService: AiContextService(
+        AiTimelineStore(database, directory: Directory('${root.path}/chat')),
+      ),
       ledgerService: ledger,
       approval: approvals,
       initial: null,
@@ -90,6 +95,7 @@ void main() {
   });
   tearDown(() async {
     session.dispose();
+    await session.timeline.flushed;
     await database.close();
     root.deleteSync(recursive: true);
   });
@@ -155,6 +161,59 @@ void main() {
     },
   );
 
+  test('实际发送先显示消息，等待输入时已启动的摘要，工具续请求复用上下文', () async {
+    final prior = DateTime.now().subtract(const Duration(days: 1));
+    await session.timeline.save([
+      AiMessage.text(
+        id: 'prior',
+        role: AiRole.user,
+        text: '昨天的计划原文',
+        createdAt: prior,
+      ),
+      AiMessage.text(
+        id: 'prior-reply',
+        role: AiRole.assistant,
+        text: '昨天的详细回复',
+        createdAt: prior,
+      ),
+    ], completed: true);
+    final started = Completer<void>();
+    final summary = Completer<String>();
+    await session.timeline.typing((input) {
+      expect(input, isNot(contains('新的问题')));
+      started.complete();
+      return summary.future;
+    });
+    await started.future;
+    final provider = _Reply(
+      tool: 'search_chat_history',
+      args: {'keyword': '之前的计划', 'desc': '查询计划'},
+    );
+    session.chat.setProvider(provider);
+    final done = session.chat.sendText('新的问题');
+    expect(session.chat.messages.last.text, '新的问题');
+    expect(session.chat.status.isBusy, isTrue);
+    await session.timeline.flushed;
+    expect(provider.requests, isEmpty);
+    summary.complete('昨天的简短摘要');
+    await done;
+    expect(provider.requests, hasLength(2));
+    for (final request in provider.requests) {
+      expect(request.messages.first.text, contains('昨天的简短摘要'));
+      expect(
+        request.messages.map((m) => m.text).join(),
+        isNot(contains('昨天的计划原文')),
+      );
+    }
+    await session.timeline.newTopic();
+    await session.chat.sendText('另一个话题');
+    expect(provider.requests.last.messages, hasLength(2));
+    expect(
+      provider.requests.last.messages.first.text,
+      isNot(contains('昨天的简短摘要')),
+    );
+  });
+
   test('请求通过工具定义提供操作说明和参数约束，系统提示只保留协作规则', () async {
     final provider = _Reply();
     session.chat.setProvider(provider);
@@ -173,6 +232,7 @@ void main() {
         'save_transactions',
         'search_transactions',
         'update_memory',
+        'search_chat_history',
         askUserQuestion,
       ]),
     );
@@ -340,7 +400,7 @@ void main() {
     expect(textRequest.first.text, isNot(contains('本轮是系统分享的截图')));
     expect(textRequest.first.text, contains('search_transactions'));
     expect(textRequest[1].parts.whereType<FilePart>(), isEmpty);
-    expect(textRequest[1].text, contains('图片未发送'));
+    expect(textRequest[1].text, contains('曾上传图片'));
     expect(session.chat.messages.first.parts, contains(image));
 
     session.useModel('deepseek-flash', apiKey: 'mock');
@@ -348,8 +408,8 @@ void main() {
     final visionRequest = provider.requests.last.messages;
     expect(visionRequest.first.text, contains('当前模型可以看图'));
     expect(visionRequest.first.text, isNot(contains('本轮是系统分享的截图')));
-    expect(visionRequest[1].parts, contains(image));
-    expect(visionRequest[1].text, isNot(contains('图片未发送')));
+    expect(visionRequest[1].parts.whereType<FilePart>(), isEmpty);
+    expect(visionRequest[1].text, contains('曾上传图片'));
   });
 }
 

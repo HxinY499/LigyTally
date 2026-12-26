@@ -95,12 +95,13 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) async {
       await migrator.createAll();
+      await _createChatTables();
       await _seedCategories();
     },
     onUpgrade: (migrator, from, to) async {
@@ -137,11 +138,42 @@ class AppDatabase extends _$AppDatabase {
       if (from < 5) {
         await migrator.createTable(tallyTemplates);
       }
+      if (from < 6) await _createChatTables();
     },
     beforeOpen: (_) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  // 对话只保存在本机，不参与账本导出、替换和统计。
+  Future<void> _createChatTables() async {
+    await customStatement('''CREATE TABLE IF NOT EXISTS ai_chat_turns (
+      seq INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT UNIQUE NOT NULL,
+      started INTEGER NOT NULL, ended INTEGER NOT NULL, day TEXT NOT NULL,
+      complete INTEGER NOT NULL, question TEXT NOT NULL, answer TEXT NOT NULL
+    )''');
+    await customStatement(
+      'CREATE INDEX IF NOT EXISTS ai_chat_day ON ai_chat_turns(day,seq)',
+    );
+    await customStatement('''CREATE TABLE IF NOT EXISTS ai_chat_messages (
+      turn_seq INTEGER NOT NULL REFERENCES ai_chat_turns(seq) ON DELETE CASCADE,
+      position INTEGER NOT NULL, payload TEXT NOT NULL,
+      PRIMARY KEY(turn_seq,position)
+    )''');
+    await customStatement('''CREATE TABLE IF NOT EXISTS ai_chat_actions (
+      turn_seq INTEGER NOT NULL REFERENCES ai_chat_turns(seq) ON DELETE CASCADE,
+      call_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(turn_seq,call_id)
+    )''');
+    await customStatement('''CREATE TABLE IF NOT EXISTS ai_chat_segments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, first_seq INTEGER NOT NULL,
+      last_seq INTEGER NOT NULL, reason TEXT NOT NULL, day TEXT NOT NULL,
+      state TEXT NOT NULL, summary TEXT NOT NULL, retry_after INTEGER NOT NULL DEFAULT 0,
+      UNIQUE(last_seq,reason)
+    )''');
+    await customStatement('''CREATE TABLE IF NOT EXISTS ai_chat_imports (
+      thread TEXT PRIMARY KEY
+    )''');
+  }
 
   Future<void> _seedCategories({bool insertOrIgnore = false}) async {
     final now = DateTime.now().millisecondsSinceEpoch;

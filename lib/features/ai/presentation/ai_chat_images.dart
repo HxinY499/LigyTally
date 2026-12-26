@@ -57,7 +57,7 @@ class AiPhotoPreview extends StatelessWidget {
 
 /// 选图、压成 JPEG，再交给输入框暂存。
 ///
-/// 会话存在 SharedPreferences 里，原图的 base64 会把这条记录撑爆，
+/// 为了控制本地图片占用及单次识别请求体积，
 /// 所以这里压到 1024 边、单张不超过 300KB。
 Future<List<FilePart>> pickChatImages(BuildContext context) async {
   final source = await showModalBottomSheet<ImageSource>(

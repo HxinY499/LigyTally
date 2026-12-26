@@ -1,12 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_ai_client/flutter_ai_client.dart';
+import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../ledger/application/ledger_service.dart';
 import '../../statistics/application/stats_exclusion.dart';
 import '../data/ai_memory_store.dart';
+import '../data/ai_timeline_store.dart';
 import 'ai_approval.dart';
+import 'ai_context.dart';
 import 'ai_entry.dart';
+import 'ai_history_tool.dart';
 import 'ai_memory_tool.dart';
 import 'ai_questions.dart';
 import 'ai_settings.dart';
@@ -15,24 +21,111 @@ import 'ai_turn_format.dart';
 import 'deepseek_provider.dart';
 import 'ledger_tools.dart';
 
-/// 发给模型的消息由本轮系统提示词和完整会话历史组成。
-///
-/// 已有的系统消息去掉，避免和这次会话的系统提示词叠成两条。
+/// 只取本轮实时消息。历史来自数据库快照，不依赖页面已加载了几页。
 List<AiMessage> messagesForRequest(
   List<AiMessage> messages, {
   required String systemPrompt,
+  ChatContext context = const ChatContext(),
   bool acceptsImages = true,
 }) {
+  final start = messages.lastIndexWhere((m) => m.role == AiRole.user);
   return [
     AiMessage.text(
       id: 'ledger-ai-system',
       role: AiRole.system,
-      text: systemPrompt,
+      text: [
+        systemPrompt,
+        if (context.notes.isNotEmpty) context.notes,
+      ].join('\n\n'),
     ),
-    for (final message in messages)
-      if (message.role != AiRole.system)
-        AiEntry.forRequest(message, acceptsImages: acceptsImages),
+    ...context.history,
+    if (start >= 0)
+      for (final m in messages.skip(start))
+        if (m.role != AiRole.system)
+          AiEntry.forRequest(m, acceptsImages: acceptsImages),
   ];
+}
+
+class _TimelineController extends UseChatController {
+  _TimelineController({
+    required this.session,
+    required super.initial,
+    required super.tools,
+    required super.options,
+    required super.onToolCalls,
+    required super.observer,
+    required super.maxSteps,
+    required super.maxIdenticalToolCalls,
+    required super.validateToolArgs,
+  }) : super(
+         provider: _ContextProvider(session, session.provider),
+         idGenerator: const Uuid().v4,
+       );
+
+  final AiChatSession session;
+
+  @override
+  void setProvider(LlmProvider provider) =>
+      super.setProvider(_ContextProvider(session, provider));
+
+  @override
+  Future<void> submit(AiMessage message) => super.submit(
+    message.copyWith(createdAt: message.createdAt ?? DateTime.now()),
+  );
+}
+
+/// Controller 同步提交气泡。仅网络发送等待摘要，同一轮的工具续请求复用同一份快照。
+class _ContextProvider implements LlmProvider {
+  _ContextProvider(this.session, this.delegate);
+  final AiChatSession session;
+  final LlmProvider delegate;
+  @override
+  Stream<AiStreamEvent> send(
+    AiConversation conversation, {
+    List<ToolDefinition>? tools,
+    AiRequestOptions? options,
+  }) async* {
+    final pending = session._pending;
+    final context = await pending;
+    if (session._closed ||
+        pending != session._pending ||
+        !session.chat.status.isBusy) {
+      return;
+    }
+    session.contextTurns = context.turns;
+    final outgoing = conversation.copyWith(
+      messages: messagesForRequest(
+        conversation.messages,
+        systemPrompt: session._promptFor(conversation.messages),
+        context: context,
+        acceptsImages: modelAcceptsImages(options?.model ?? session._model),
+      ),
+    );
+    // 个别兼容接口会在新请求重用 ID。阻止控制器把新回复合到旧气泡，
+    // 或将上一轮已经回答的工具调用误认为本轮也已回答。
+    final remap = <String, String>{};
+    yield* delegate.send(outgoing, tools: tools, options: options).map((event) {
+      if (event is MessageStarted &&
+          conversation.messages.any((m) => m.id == event.messageId)) {
+        remap['messageId:${event.messageId}'] = const Uuid().v4();
+      }
+      if (event is ToolCallStarted &&
+          conversation.messages.any(
+            (m) => m.parts.whereType<ToolCallPart>().any(
+              (p) => p.toolCallId == event.toolCallId,
+            ),
+          )) {
+        remap['toolCallId:${event.toolCallId}'] = const Uuid().v4();
+      }
+      if (remap.isEmpty || event is StreamErrorEvent) return event;
+      final json = event.toJson();
+      for (final key in ['messageId', 'toolCallId']) {
+        final id = remap['$key:${json[key]}'];
+        if (id != null) json[key] = id;
+      }
+      return AiStreamEvent.fromJson(json);
+    });
+  }
 }
 
 /// 一次 AI 聊天会话：官方平台的 provider、工具、流式 controller、系统提示词
@@ -43,6 +136,7 @@ List<AiMessage> messagesForRequest(
 class AiChatSession {
   AiChatSession._({
     required this.provider,
+    required this.timeline,
     required this.tools,
     required this.approval,
     required String settingsModel,
@@ -53,8 +147,8 @@ class AiChatSession {
     required this._baseUrl,
   }) : _model = settingsModel,
        _reasoning = settingsReasoning {
-    chat = UseChatController(
-      provider: provider,
+    chat = _TimelineController(
+      session: this,
       initial: initial,
       tools: tools.registry.definitions,
       options: requestOptions(_model, _reasoning),
@@ -63,8 +157,15 @@ class AiChatSession {
       maxSteps: 14,
       maxIdenticalToolCalls: 2,
       validateToolArgs: true,
-      trimHistory: _trimHistory,
     );
+  }
+
+  final AiContextService timeline;
+  Future<ChatContext> _pending = Future.value(const ChatContext());
+  int? contextTurns;
+  Summarize get _summarize => modelSummarizer(_model, _apiKey, _baseUrl);
+  void typing() {
+    if (!_closed && !chat.status.isBusy) unawaited(timeline.typing(_summarize));
   }
 
   DeepSeekProvider provider;
@@ -111,7 +212,7 @@ class AiChatSession {
   /// 这一轮开始的时刻。回复还没写完时，页面用它走表。
   DateTime? get turnStartedAt => _turnStartedAt;
 
-  /// 失败的那一轮没法写回消息（写回去会把错误状态清掉），只留在当前会话里。
+  /// 失败回复的用时只保留在内存，避免覆盖控制器错误状态。
   int? elapsedOverrideFor(String messageId) => _elapsedOverrides[messageId];
 
   /// 思考内容在 `reasoning_content` 里，由 [DeepSeekProvider] 收下来。
@@ -154,6 +255,7 @@ class AiChatSession {
   }
 
   static Future<AiChatSession> create({
+    AiContextService? contextService,
     required AppDatabase database,
     required LedgerService ledgerService,
     required AiSettings settings,
@@ -187,7 +289,11 @@ class AiChatSession {
     );
     toolService.registry.register(memoryUpdateTool(AiMemoryStore()));
     toolService.registry.register(questionTool);
+    final timeline =
+        contextService ?? AiContextService(AiTimelineStore(database));
+    toolService.registry.register(historyTool(timeline.store));
     return AiChatSession._(
+      timeline: timeline,
       provider: provider,
       tools: toolService,
       approval: approval,
@@ -362,7 +468,9 @@ class AiChatSession {
           );
         } else {
           final ran = await tools.registry.run(call);
-          if (!ran.isError && _isCategoryMutationCall(call.toolName)) {
+          if (!ran.isError &&
+              (_isCategoryMutationCall(call.toolName) ||
+                  call.toolName == "update_memory")) {
             categoriesMutated = true;
           }
           results.add(ran);
@@ -535,20 +643,6 @@ class AiChatSession {
     return out;
   }
 
-  /// 系统提示词放在最前，后面是这条会话的全部消息。
-  ///
-  /// 从前面截掉或改写历史会让前缀变掉，上下文缓存从那一条开始失效。
-  AiConversation _trimHistory(AiConversation conversation) {
-    return AiConversation(
-      id: conversation.id,
-      messages: messagesForRequest(
-        conversation.messages,
-        systemPrompt: _promptFor(conversation.messages),
-        acceptsImages: modelAcceptsImages(_model),
-      ),
-    );
-  }
-
   static Future<AiSystemPrompt> _buildSystemPrompt(
     AppDatabase database, {
     required Set<String> statsExcludedIds,
@@ -608,9 +702,25 @@ class AiChatSession {
     provider.close();
   }
 
-  void _beginTiming() {
+  void _persist(List<AiMessage> messages, {required bool completed}) {
+    final index = messages.lastIndexWhere((m) => m.role == AiRole.user);
+    if (index < 0) return;
+    unawaited(
+      timeline.save(messages.sublist(index), completed: completed).catchError((
+        Object error,
+      ) {
+        if (!_closed) onSaveError?.call();
+      }),
+    );
+  }
+
+  VoidCallback? onSaveError;
+
+  void _beginTiming(AiConversation conversation) {
     _questionsCancelled = false;
     _turnStartedAt = DateTime.now();
+    _persist(conversation.messages, completed: false);
+    _pending = timeline.prepare(_summarize);
   }
 
   void _finishTiming() {
@@ -618,13 +728,18 @@ class AiChatSession {
     _turnStartedAt = null;
     if (_closed || _stamping || started == null) return;
     final ms = DateTime.now().difference(started).inMilliseconds;
-    // load() 会把错误清掉。失败的这一轮只记在内存里，成功和手动停止才写进消息。
+    // load() 会把错误清掉。失败轮的用时只记在内存，消息仍在本地保留并标为不完整。
     if (chat.status == ChatStatus.error) {
+      _persist(chat.messages, completed: false);
       final id = assistantTurnHeadId(chat.conversation);
       if (id != null) _elapsedOverrides[id] = ms < 0 ? 0 : ms;
       return;
     }
     final stamped = stampTurnDuration(chat.conversation, ms);
+    _persist(
+      stamped.messages,
+      completed: chat.status == ChatStatus.idle && !_questionsCancelled,
+    );
     if (identical(stamped, chat.conversation)) return;
     _stamping = true;
     chat.load(stamped);
@@ -638,7 +753,17 @@ class _TurnClock extends ChatObserver {
   final AiChatSession _session;
 
   @override
-  void onTurnStart(AiConversation conversation) => _session._beginTiming();
+  void onTurnStart(AiConversation conversation) =>
+      _session._beginTiming(conversation);
+
+  @override
+  void onToolResults(List<ToolResultPart> results) {
+    // 在后续生成之前保存已执行的操作，回复失败也不丢账单 ID。
+    _session._persist([
+      ..._session.chat.messages,
+      AiMessage(id: const Uuid().v4(), role: AiRole.tool, parts: results),
+    ], completed: false);
+  }
 
   @override
   void onTurnEnd({AiUsage? totalUsage}) => _session._finishTiming();

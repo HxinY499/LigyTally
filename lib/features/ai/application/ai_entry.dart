@@ -10,7 +10,7 @@ String aiDateRange(LedgerDateRange range) {
   return '${dateKey(range.start)} 至 ${dateKey(last)}';
 }
 
-/// 仅附在新会话首条问题上。输入框可改写问题或移除引用，发送前不联网。
+/// 仅附在从外部进入后的首条问题上。用户可改写问题或移除引用，草稿不进入摘要。
 class AiEntry {
   const AiEntry({
     required this.question,

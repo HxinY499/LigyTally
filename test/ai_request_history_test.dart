@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ligy_tally/features/ai/application/ai_chat_session.dart';
 
 void main() {
-  test('请求带上全部历史，工具调用和图片都留在原位', () {
+  test('请求只取本轮，时间流中的旧工具调用和图片不再自动发送', () {
     final image = AiMessage(
       id: 'u-image',
       role: AiRole.user,
@@ -53,15 +53,15 @@ void main() {
       sent.where((message) => message.role == AiRole.system),
       hasLength(1),
     );
-    expect(sent.skip(1).map((message) => message.id).toList(), [
-      image.id,
-      toolCall.id,
-      toolResult.id,
-      for (final message in older) message.id,
-      'u-now',
-    ]);
-    expect(sent[1].parts.whereType<FilePart>(), isNotEmpty);
-    expect(sent[2].parts.whereType<ToolCallPart>(), isNotEmpty);
-    expect(sent[3].parts.whereType<ToolResultPart>(), isNotEmpty);
+    expect(sent.skip(1).map((message) => message.id).toList(), ['u-now']);
+    final current = messagesForRequest([
+      image,
+      toolCall,
+      toolResult,
+    ], systemPrompt: '系统');
+    expect(current[1].parts.whereType<FilePart>(), isNotEmpty);
+    expect(current[2].parts.whereType<ToolCallPart>(), isNotEmpty);
+    expect(current[3].parts.whereType<ToolResultPart>(), isNotEmpty);
+    expect(history[1].parts.whereType<FilePart>(), isNotEmpty);
   });
 }

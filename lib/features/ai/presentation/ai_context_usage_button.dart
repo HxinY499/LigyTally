@@ -11,10 +11,12 @@ import '../application/ai_context_usage.dart';
 class AiContextUsageButton extends StatelessWidget {
   const AiContextUsageButton({
     super.key,
+    this.contextTurns,
     required this.usage,
     required this.contextTokens,
   });
 
+  final int? contextTurns;
   final AiUsage usage;
   final int? contextTokens;
 
@@ -55,8 +57,11 @@ class AiContextUsageButton extends StatelessWidget {
     return showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) =>
-          _ContextUsageSheet(usage: usage, contextTokens: contextTokens),
+      builder: (sheetContext) => _ContextUsageSheet(
+        usage: usage,
+        contextTurns: contextTurns,
+        contextTokens: contextTokens,
+      ),
     );
   }
 }
@@ -76,8 +81,13 @@ Color contextPartColor(AppColors colors, String label) {
 }
 
 class _ContextUsageSheet extends StatelessWidget {
-  const _ContextUsageSheet({required this.usage, required this.contextTokens});
+  const _ContextUsageSheet({
+    this.contextTurns,
+    required this.usage,
+    required this.contextTokens,
+  });
 
+  final int? contextTurns;
   final AiUsage usage;
   final int? contextTokens;
 
@@ -149,6 +159,13 @@ class _ContextUsageSheet extends StatelessWidget {
                       ? limit
                       : parts.fold(0, (sum, part) => sum + part.tokens),
                 ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Text(
+                '以上为最近一次请求的用量。${contextTurns == null ? '' : '该轮携带了 $contextTurns 轮历史。'}',
+                style: TextStyle(color: colors.muted, fontSize: 12),
               ),
             ),
             for (final part in parts) _legendRow(context, part),
