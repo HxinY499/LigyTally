@@ -53,7 +53,7 @@ void main() {
       expect(kAppHeaderIconSize, 22);
     });
 
-    testWidgets('三张头像都能固定展示', (tester) async {
+    testWidgets('每张入口头像都能固定展示', (tester) async {
       for (final avatar in ZhimaAvatar.values) {
         await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
         await tester.pumpWidget(
@@ -69,7 +69,7 @@ void main() {
       }
     });
 
-    testWidgets('未指定时落在三张对话头像里，重绘和滚动不换', (tester) async {
+    testWidgets('未指定时随机选择入口头像，重绘和滚动不换', (tester) async {
       final key = GlobalKey<_PairState>();
       await tester.pumpWidget(MaterialApp(home: _Pair(key: key)));
 

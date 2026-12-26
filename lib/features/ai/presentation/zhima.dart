@@ -61,7 +61,13 @@ class ZhimaHeading extends StatelessWidget {
 enum ZhimaAvatar {
   listening,
   thinking,
-  saved;
+  saved,
+
+  // 入口轮换用的表情，不参与对话状态判断。
+  wink,
+  yawn,
+  surprise,
+  lick;
 
   /// 只看本轮的工具结果，不能从模型回复中的“记好了”推断已落账。
   static ZhimaAvatar forTurn(List<AiMessage> turn, {required bool working}) {

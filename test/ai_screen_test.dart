@@ -40,6 +40,8 @@ import 'package:ligy_tally/shared/widgets/app_widgets.dart';
 import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'zhima_test_assets.dart';
+
 class _EmptyKeyStore extends DeepSeekKeyStore {
   @override
   Future<String?> readFor(AiPlatform platform) async => null;
@@ -187,12 +189,7 @@ Future<void> _waitForExport(WidgetTester tester, bool Function() done) async {
 Future<void> _cacheAvatars(WidgetTester tester) async {
   await tester.pumpWidget(_host(const Scaffold()));
   final context = tester.element(find.byType(Scaffold));
-  await tester.runAsync(
-    () => Future.wait([
-      for (final avatar in ZhimaAvatar.values)
-        precacheImage(AssetImage(avatar.asset), context),
-    ]),
-  );
+  await precacheChatAvatars(tester, context);
 }
 
 void main() {
@@ -1914,7 +1911,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
 
     await _cacheAvatars(tester);
-    final files = await _chatPhotos(tester, ZhimaAvatar.values);
+    final files = await _chatPhotos(tester, chatAvatars);
     final controller = UseChatController(provider: _ScriptProvider());
     addTearDown(controller.dispose);
     await tester.pumpWidget(

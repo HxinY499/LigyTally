@@ -11,8 +11,9 @@ import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/features/ai/application/ai_message_share.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_chat_pane.dart';
 import 'package:ligy_tally/features/ai/presentation/ai_share_bar.dart';
-import 'package:ligy_tally/features/ai/presentation/zhima.dart';
 import 'package:ligy_tally/shared/widgets/app_widgets.dart';
+
+import 'zhima_test_assets.dart';
 
 class _ScriptProvider implements LlmProvider {
   @override
@@ -70,12 +71,7 @@ Widget _chatHost(UseChatController controller) {
 Future<void> _cacheAvatars(WidgetTester tester) async {
   await tester.pumpWidget(_host(const Scaffold()));
   final context = tester.element(find.byType(Scaffold));
-  await tester.runAsync(
-    () => Future.wait([
-      for (final avatar in ZhimaAvatar.values)
-        precacheImage(AssetImage(avatar.asset), context),
-    ]),
-  );
+  await precacheChatAvatars(tester, context);
 }
 
 Future<Uint8List> _png(

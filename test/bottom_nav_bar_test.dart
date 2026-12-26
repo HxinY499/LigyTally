@@ -16,7 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// 底栏第三个 tab 用芝麻头像，而不是线标。
 ///
-/// 锁住三件事：头像来自三张入口图且切页、重绘、换底栏样式都不换；
+/// 锁住三件事：头像来自入口头像集且切页、重绘、换底栏样式都不换；
 /// 四个文字基线对齐；贴底（58）和悬浮（54）在有无安全区时都不把图标裁掉。
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -27,11 +27,7 @@ void main() {
 
   const shares = MethodChannel('com.ligy.ligy_tally/image_shares');
   const labels = ['明细', '统计', '芝麻', '设置'];
-  const heads = {
-    'assets/branding/zhima/listening.png',
-    'assets/branding/zhima/thinking.png',
-    'assets/branding/zhima/saved.png',
-  };
+  final heads = {for (final avatar in ZhimaAvatar.values) avatar.asset};
 
   Future<void> frames(WidgetTester tester) async {
     await tester.pump();
