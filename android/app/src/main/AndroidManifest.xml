@@ -54,37 +54,20 @@
                  保留 MainActivity 但不再作为 launcher 入口。 -->
         </activity>
 
-        <!-- 桌面图标切换用四个 activity-alias。
-             把 MAIN/LAUNCHER 意图从 MainActivity 挪到 alias 上，
-             运行期用 PackageManager.setComponentEnabledSetting 在
-             .LauncherDark / .LauncherBlue / .LauncherLight / .LauncherTint
-             之间切换即可换图标，MainActivity 本体不参与切换，
-             保持进程与任务栈稳定。
+        <!-- 桌面图标通过 activity-alias 切换。
+             每个 alias 都带 MAIN/LAUNCHER，MainActivity 本体不参与切换。
 
              两条硬约束：
-             1. 四个 alias 至少同时保持一个 enabled，全禁用会让应用从桌面消失。
+             1. 至少保持一个 alias enabled，全禁用会让应用从桌面消失。
              2. 只有默认那个（.LauncherDark）enabled="true"，其余必须为 false。
                 新增 alias 若默认启用，老用户升级后桌面会同时冒出多个图标。
 
-             alias 名与 AppIconStyle 的 key 一一对应（dark/blue/light/tint）。 -->
+             可选项与 AppIconStyle 一一对应，旧版入口只用于兼容升级。 -->
         <activity-alias
             android:name=".LauncherDark"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
-            android:label="里格账"
-            android:targetActivity=".MainActivity">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN"/>
-                <category android:name="android.intent.category.LAUNCHER"/>
-            </intent-filter>
-        </activity-alias>
-
-        <activity-alias
-            android:name=".LauncherBlue"
-            android:enabled="false"
-            android:exported="true"
-            android:icon="@mipmap/ic_launcher_blue"
             android:label="里格账"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -107,10 +90,38 @@
         </activity-alias>
 
         <activity-alias
+            android:name=".LauncherZhima"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_zhima"
+            android:label="里格账"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <!-- 旧版用户可能只启用了下面某一个入口。沿用原组件名，直接显示墨黑或素白。
+             新安装不会启用这两个入口，用户主动切换图标后也会禁用它们。 -->
+        <activity-alias
+            android:name=".LauncherBlue"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="里格账"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
             android:name=".LauncherTint"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_tint"
+            android:icon="@mipmap/ic_launcher_light"
             android:label="里格账"
             android:targetActivity=".MainActivity">
             <intent-filter>

@@ -76,7 +76,8 @@ linejoin     miter
 ligytally-logo-{on-blue,on-dark,light,primary}   横版锁定组合 900×320
 ligytally-mark{,-blue,-white}                    纯标记 512×512
 ligytally-app-icon                               App 图标 1024×1024 全出血
-app-icon-{dark,blue,light,tint}                  应用内图标切换预览 512×512
+app-icon-{dark,light,zhima}.png                  应用内图标切换预览 512×512
+zhima-foreground.png                             芝麻图标透明原稿 1254×1254
 ligytally-system                                 品牌系统总览
 ```
 
@@ -85,19 +86,19 @@ ligytally-system                                 品牌系统总览
 
 App 图标为**全出血、不自绘圆角** —— 圆角交由各平台系统遮罩处理。标记占画布 56%。
 
-## 四款可切换 App 图标
+## 可切换 App 图标
 
 用户可在「设置 → 外观 → 应用图标」里切换。key 是三处资源的共同命名依据：
 
 | key | 中文名 | 配色 | mipmap 后缀 | alias |
 |---|---|---|---|---|
 | `dark` | 墨黑 | 黑底白标 | *（无后缀）* | `.LauncherDark` |
-| `blue` | 品牌蓝 | 蓝底白标 | `_blue` | `.LauncherBlue` |
 | `light` | 素白 | 白底黑标 | `_light` | `.LauncherLight` |
-| `tint` | 浅蓝 | 白底蓝标 | `_tint` | `.LauncherTint` |
+| `zhima` | 芝麻 | 品牌蓝底，芝麻趴在账本上 | `_zhima` | `.LauncherZhima` |
 
 `dark` 是默认值，落在无后缀的 `ic_launcher` 上 —— 它同时是 application 级默认图标，必须存在。
-`dark` / `light` 沿用了早期版本的 key 原义，所以老用户的 SharedPreferences 值零迁移成本。
+旧版的 `.LauncherBlue` 和 `.LauncherTint` 仅用于兼容已有桌面入口，分别显示墨黑和素白。
+它们默认禁用，用户切换图标后只启用上表中的目标入口。
 
 改这套需四处同步：`AppIconStyle` 枚举 · `pubspec.yaml` 声明 · `AndroidManifest.xml` alias ·
 `MainActivity.kt` 的 `ICON_ALIASES`。
@@ -109,8 +110,17 @@ App 图标为**全出血、不自绘圆角** —— 圆角交由各平台系统�
 2. **切换时先启用目标、再禁用其余。** 反序会出现「全部禁用」的瞬时状态，
    某些 launcher 会把应用从桌面移除。
 
-`android/app/src/main/res/` — 20 个 legacy launcher PNG（5 档密度 × 4 款）
-+ 15 个自适应前景 PNG（5 档密度 × 3 种前景色，白色前景由 dark 与 blue 共用）
-+ 4 个 `mipmap-anydpi-v26/*.xml`。
-自适应前景标记占 40%，落在 66/108 安全区内；圆形 / 圆角方 / 全出血三种系统裁切均已验证无截断。
-背景色在 `values/ic_launcher_colors.xml`。
+每款图标在 `android/app/src/main/res/` 下提供 mdpi 至 xxxhdpi 五档 PNG。
+Android 8 起使用 `mipmap-anydpi-v26/*.xml` 定义的自适应图标，背景色在
+`values/ic_launcher_colors.xml`，两款合字的前景使用 `drawable/ic_launcher_fg_*.xml`。
+
+### 芝麻图标
+
+以 `zhima/listening.png` 的歪头神态、`zhima/reading.png` 的账本和双色前爪、
+`zhima/day.png` 的毛色为参考。保留额头的 M 形纹和琥珀色眼睛，缩小后仍能认出芝麻。
+
+原稿的定位中心为左上角起算的 (621, 637)。导出时将此点对齐画布中心，保持原稿比例。
+
+- 预览和旧版桌面图标用 1448 × 1448 的品牌蓝底，分别缩至 512 px 和各密度的 48 dp。
+- 自适应前景用 2172 × 2172 的透明底，缩至各密度的 108 dp。耳尖和账本均在直径 66 dp 的安全区内。
+- 主题图标用 `drawable/ic_launcher_zhima_mono.xml` 的单色线稿。透明原稿仅供设计使用，不打入 APK。

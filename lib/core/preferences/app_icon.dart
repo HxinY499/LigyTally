@@ -2,10 +2,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// 桌面图标风格，四款可选。
+/// 桌面图标风格。
 ///
-/// Android 侧每款对应一个 `activity-alias`（.LauncherDark / .LauncherBlue /
-/// .LauncherLight / .LauncherTint），各自带不同的 `<icon>` 属性；运行时用
+/// Android 侧每款对应一个 `activity-alias`，各自带不同的图标。运行时用
 /// PackageManager 的 setComponentEnabledSetting 在它们之间切换。切换后桌面上的
 /// 图标由 launcher 刷新，通常需要几秒；本 app 内的 UI 立刻反映选择结果。
 ///
@@ -17,14 +16,11 @@ enum AppIconStyle {
   /// 黑底白标。默认，也是旧版本 `dark` 的原义。
   dark('dark', '墨黑'),
 
-  /// 蓝底白标。品牌主色。
-  blue('blue', '品牌蓝'),
-
   /// 白底黑标。旧版本 `light` 的原义。
   light('light', '素白'),
 
-  /// 白底蓝标。
-  tint('tint', '浅蓝');
+  /// 品牌蓝底，芝麻趴在账本上。
+  zhima('zhima', '芝麻');
 
   const AppIconStyle(this.key, this.label);
 
@@ -36,12 +32,11 @@ enum AppIconStyle {
   /// 应用内预览图路径。与安卓 mipmap 同源。
   String get asset => 'assets/branding/app-icon-$key.png';
 
-  /// 未知或缺失的 key 一律落回默认值，不抛异常 ——
-  /// 降级到 dark 只是图标不符预期，抛异常会让整个设置页打不开。
-  static AppIconStyle fromKey(String? key) => values.firstWhere(
-    (style) => style.key == key,
-    orElse: () => AppIconStyle.dark,
-  );
+  /// 旧版浅蓝沿用白底，品牌蓝和未知值回到默认墨黑。
+  static AppIconStyle fromKey(String? key) {
+    if (key == 'tint') return light;
+    return values.firstWhere((style) => style.key == key, orElse: () => dark);
+  }
 }
 
 const _prefsKey = 'app_icon_style';
@@ -69,6 +64,9 @@ class AppIconController extends Notifier<AppIconStyle> {
       final native = await _channel.invokeMethod<String>('getCurrent');
       final value = AppIconStyle.fromKey(native);
       if (value != state) state = value;
+      if (cached == 'blue' || cached == 'tint') {
+        await prefs.setString(_prefsKey, value.key);
+      }
     } on PlatformException {
       // 桌面平台或旧版本没实现该 channel——保留 pref/默认值即可
     }

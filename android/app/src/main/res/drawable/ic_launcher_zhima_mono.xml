@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主题图标只使用透明度。用留白分开脸、爪子和账本，避免整张插画变成实心剪影。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="768"
+    android:viewportHeight="768">
+    <group android:translateX="128" android:translateY="128">
+        <!-- 轮廓与狸花纹 -->
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="21"
+            android:strokeLineJoin="round"
+            android:pathData="M157,349 Q115,314 120,247 C83,189 79,111 108,101 Q132,91 202,153 Q235,137 279,139 C308,85 344,48 363,63 Q399,88 386,208 Q410,285 355,346"/>
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M193,153 L227,143 L231,211 Z M241,139 L275,136 L267,202 Z M119,254 L163,267 L123,283 Z M390,195 L355,217 L395,225 Z"/>
+        <!-- 眼睛、鼻尖和嘴 -->
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M181,266 a32,32 0,1 0,64,0 a32,32 0,1 0,-64,0 Z M208,260 a12,12 0,1 0,24,0 a12,12 0,1 0,-24,0 Z
+                              M284,244 a32,32 0,1 0,64,0 a32,32 0,1 0,-64,0 Z M307,236 a12,12 0,1 0,24,0 a12,12 0,1 0,-24,0 Z
+                              M264,299 Q260,293 268,291 L290,286 Q298,285 296,293 L286,312 Q282,317 277,312 Z"/>
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="14"
+            android:strokeLineCap="round"
+            android:pathData="M254,334 Q273,340 283,315 Q299,332 314,321"/>
+        <!-- 两只前爪和摊开的账本 -->
+        <path
+            android:strokeColor="#FFFFFFFF"
+            android:strokeWidth="19"
+            android:strokeLineJoin="round"
+            android:pathData="M130,381 C137,330 207,329 207,380 Q205,400 167,398 Q127,400 130,381 Z
+                              M307,380 C307,329 377,330 384,381 Q387,400 347,398 Q309,400 307,380 Z
+                              M138,392 Q101,441 148,441 Q225,437 256,451 Q288,437 364,441 Q411,441 376,392
+                              M207,376 Q234,374 256,389 Q276,374 307,376 M256,389 V450"/>
+    </group>
+</vector>

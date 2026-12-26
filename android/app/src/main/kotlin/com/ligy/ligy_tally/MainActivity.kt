@@ -32,9 +32,14 @@ class MainActivity : FlutterActivity() {
         // 顺序有意义：第一项是默认图标，manifest 里只有它 enabled="true"。
         private val ICON_ALIASES = linkedMapOf(
             "dark" to "LauncherDark",
-            "blue" to "LauncherBlue",
             "light" to "LauncherLight",
-            "tint" to "LauncherTint",
+            "zhima" to "LauncherZhima",
+        )
+
+        // 升级时保住旧桌面快捷方式，只读取旧入口，不再允许选中它们。
+        private val LEGACY_ICON_KEYS = mapOf(
+            "LauncherBlue" to "dark",
+            "LauncherTint" to "light",
         )
 
         private val DEFAULT_ICON_KEY = ICON_ALIASES.keys.first()
@@ -235,7 +240,7 @@ class MainActivity : FlutterActivity() {
      * COMPONENT_ENABLED_STATE_DEFAULT 表示「未被运行时改写，沿用 manifest 声明」，
      * 这时只有默认 alias 算启用——其余在 manifest 里都是 enabled="false"。
      *
-     * 一个都没查到就落回默认 key（理论上不会发生，四个 alias 至少有一个启用）。
+     * 一个都没查到就落回默认 key（理论上至少有一个 alias 启用）。
      */
     private fun currentIconKey(): String {
         for ((key, alias) in ICON_ALIASES) {
@@ -246,6 +251,12 @@ class MainActivity : FlutterActivity() {
                 else -> false
             }
             if (enabled) return key
+        }
+        for ((alias, key) in LEGACY_ICON_KEYS) {
+            val component = ComponentName(packageName, "$packageName.$alias")
+            if (packageManager.getComponentEnabledSetting(component) ==
+                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            ) return key
         }
         return DEFAULT_ICON_KEY
     }
@@ -269,8 +280,8 @@ class MainActivity : FlutterActivity() {
             PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
             PackageManager.DONT_KILL_APP,
         )
-        for ((otherKey, alias) in ICON_ALIASES) {
-            if (otherKey == key) continue
+        for (alias in ICON_ALIASES.values + LEGACY_ICON_KEYS.keys) {
+            if (alias == target) continue
             pm.setComponentEnabledSetting(
                 ComponentName(packageName, "$packageName.$alias"),
                 PackageManager.COMPONENT_ENABLED_STATE_DISABLED,

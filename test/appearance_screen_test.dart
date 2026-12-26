@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:ligy_tally/core/appearance/appearance.dart';
+import 'package:ligy_tally/core/preferences/app_icon.dart';
 import 'package:ligy_tally/core/theme/app_accent.dart';
 import 'package:ligy_tally/core/theme/app_density.dart';
 import 'package:ligy_tally/core/theme/app_radius.dart';
@@ -27,6 +29,7 @@ void main() {
       builder: (context, ref, _) {
         final config = ref.watch(appearanceProvider);
         return MaterialApp(
+          localizationsDelegates: const [FLocalizations.delegate],
           theme: buildMaterialTheme(Brightness.light, config),
           builder: (context, child) => FTheme(
             data: foruiThemeFor(Brightness.light, config),
@@ -96,6 +99,71 @@ void main() {
     for (final style in AppCornerStyle.values) {
       expect(find.text(style.label), findsOneWidget);
     }
+  });
+
+  for (final (oldKey, replacement) in [
+    ('blue', AppIconStyle.dark),
+    ('tint', AppIconStyle.light),
+  ]) {
+    testWidgets('旧版图标 $oldKey 升级后对应${replacement.label}', (tester) async {
+      expect(AppIconStyle.fromKey(oldKey), replacement);
+      SharedPreferences.setMockInitialValues({'app_icon_style': oldKey});
+      const channel = MethodChannel('com.ligy.ligy_tally/app_icon');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        return replacement.key;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      container.read(appIconProvider);
+      await tester.idle();
+      expect(calls, ['getCurrent']);
+      expect(container.read(appIconProvider), replacement);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('app_icon_style'), replacement.key);
+    });
+  }
+
+  testWidgets('窄屏只显示三款图标，选中芝麻后同步预览和偏好', (tester) async {
+    const channel = MethodChannel('com.ligy.ligy_tally/app_icon');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final changes = <Object?>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'getCurrent') return 'dark';
+      if (call.method == 'setIcon') changes.add(call.arguments);
+      return true;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    await pumpPage(tester);
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('应用图标'),
+      400,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('应用图标'));
+    await tester.pumpAndSettle();
+    expect(AppIconStyle.values.map((style) => style.label), ['墨黑', '素白', '芝麻']);
+    expect(find.text('品牌蓝'), findsNothing);
+    expect(find.text('浅蓝'), findsNothing);
+    for (final style in AppIconStyle.values) {
+      expect(find.text(style.label).hitTestable(), findsOneWidget);
+    }
+    await tester.tap(find.text('芝麻'));
+    await tester.pumpAndSettle();
+    expect(changes, [
+      {'key': 'zhima'},
+    ]);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString('app_icon_style'), 'zhima');
+    final preview = tester.widget<AppIconPreview>(find.byType(AppIconPreview));
+    expect(preview.style, AppIconStyle.zhima);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('点圆角档位，顶部共享样张当场跟着变形', (tester) async {
