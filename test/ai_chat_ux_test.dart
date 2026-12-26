@@ -358,6 +358,47 @@ void main() {
     expect(find.text('旧问题 40'), findsOneWidget);
   });
 
+  testWidgets('带关闭按钮的引用胶囊与发出后的引用条一样紧凑', (tester) async {
+    var dismissed = false;
+    await tester.pumpWidget(
+      _host(
+        Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 320,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const AiQuotePill(
+                    key: Key('sent-quote'),
+                    text: '统计页 · 2026-12-01 至 2026-12-31 · 对照期',
+                    icon: FLucideIcons.link,
+                  ),
+                  AiQuotePill(
+                    key: const Key('composer-quote'),
+                    text: '统计页 · 2026-12-01 至 2026-12-31 · 对照期',
+                    icon: FLucideIcons.link,
+                    onDismiss: () => dismissed = true,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final sent = tester.getSize(find.byKey(const Key('sent-quote'))).height;
+    final composer = tester
+        .getSize(find.byKey(const Key('composer-quote')))
+        .height;
+    expect(composer, lessThanOrEqualTo(34));
+    expect((composer - sent).abs(), lessThanOrEqualTo(4));
+    await tester.tap(find.byTooltip('移除引用'));
+    await tester.pump();
+    expect(dismissed, isTrue);
+  });
+
   testWidgets('引用入口、输入条胶囊和发出后的引用条都能跳回原消息', (tester) async {
     final provider = _ScriptProvider();
     final controller = UseChatController(
