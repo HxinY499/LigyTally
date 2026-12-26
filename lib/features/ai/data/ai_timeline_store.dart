@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/ledger_date.dart';
+import '../application/ai_quote.dart';
 import 'ai_chat_store.dart';
 
 String chatClip(String text, int limit) => text.length <= limit
@@ -56,6 +57,7 @@ typedef HistoryEntry = ({
   DateTime time,
   String question,
   String answer,
+  bool images,
 });
 
 class ChatPage {
@@ -218,6 +220,7 @@ class AiTimelineStore {
     final ended = messages.last.createdAt ?? DateTime.now();
     final valid = completed && completeChatTurn(messages);
     final answer = valid ? messages.last.text : '';
+    final quoteJson = AiQuote.of(user)?.encode();
     await db.transaction(() async {
       final old = await _rows('SELECT seq FROM ai_chat_turns WHERE user_id=?', [
         Variable(user.id),
@@ -225,7 +228,7 @@ class AiTimelineStore {
       final int seq;
       if (old.isEmpty) {
         seq = await db.customInsert(
-          'INSERT INTO ai_chat_turns(user_id,started,ended,day,complete,question,answer) VALUES(?,?,?,?,?,?,?)',
+          'INSERT INTO ai_chat_turns(user_id,started,ended,day,complete,question,answer,quote_json) VALUES(?,?,?,?,?,?,?,?)',
           variables: [
             Variable(user.id),
             Variable(started.millisecondsSinceEpoch),
@@ -234,13 +237,14 @@ class AiTimelineStore {
             Variable(valid ? 1 : 0),
             Variable(user.text),
             Variable(answer),
+            Variable(quoteJson),
           ],
         );
       } else {
         seq = old.first.read('seq');
         await db.customStatement(
-          'UPDATE ai_chat_turns SET ended=?,complete=?,answer=? WHERE seq=?',
-          [ended.millisecondsSinceEpoch, valid ? 1 : 0, answer, seq],
+          'UPDATE ai_chat_turns SET ended=?,complete=?,answer=?,quote_json=COALESCE(?,quote_json) WHERE seq=?',
+          [ended.millisecondsSinceEpoch, valid ? 1 : 0, answer, quoteJson, seq],
         );
         await db.customStatement(
           'DELETE FROM ai_chat_messages WHERE turn_seq=? AND position>0',
@@ -285,8 +289,8 @@ class AiTimelineStore {
     bool validOnly = false,
   }) async {
     final rows = await _rows(
-      '''SELECT t.seq,t.ended,m.payload FROM
-      (SELECT seq,ended FROM ai_chat_turns WHERE seq>?
+      '''SELECT t.seq,t.ended,t.quote_json,m.payload,m.position FROM
+      (SELECT seq,ended,quote_json FROM ai_chat_turns WHERE seq>?
        ${before == null ? '' : 'AND seq<?'} ${validOnly ? 'AND complete=1' : ''}
        ORDER BY seq DESC LIMIT ?) t JOIN ai_chat_messages m ON t.seq=m.turn_seq
        ORDER BY t.seq,m.position''',
@@ -304,12 +308,39 @@ class AiTimelineStore {
           ),
         );
       }
-      final m = AiMessage.fromJson(
+      var m = AiMessage.fromJson(
         jsonDecode(r.read<String>('payload')) as Map<String, dynamic>,
       );
+      if (r.read<int>('position') == 0) {
+        final stored = AiQuote.decode(r.readNullable<String>('quote_json'));
+        if (stored != null) m = AiQuote.attach(m, stored);
+      }
       result.last.messages.add(images ? await _files(m, writing: false) : m);
     }
     return result;
+  }
+
+  Future<ChatTurn?> turn(int seq) async {
+    final list = await turns(
+      after: seq - 1,
+      before: seq + 1,
+      limit: 1,
+      images: true,
+    );
+    return list.firstOrNull;
+  }
+
+  Future<int?> locate(String messageId) async {
+    final byUser = await _rows(
+      'SELECT seq FROM ai_chat_turns WHERE user_id=?',
+      [Variable(messageId)],
+    );
+    if (byUser.isNotEmpty) return byUser.first.read<int>('seq');
+    final rows = await _rows(
+      'SELECT turn_seq FROM ai_chat_messages WHERE instr(payload,?)>0 LIMIT 1',
+      [Variable('"id":"$messageId"')],
+    );
+    return rows.firstOrNull?.read<int>('turn_seq');
   }
 
   Future<ChatPage> page({int? before, int size = ChatPage.size}) async {
@@ -410,6 +441,7 @@ class AiTimelineStore {
             time: DateTime.fromMillisecondsSinceEpoch(row.read<int>('started')),
             question: row.read<String>('question'),
             answer: row.read<String>('answer'),
+            images: row.read<int>('images') == 1,
           ),
       ],
     );
@@ -424,7 +456,13 @@ class AiTimelineStore {
     int? before,
     bool validOnly = false,
   }) => _rows(
-    '''SELECT seq,day,question,answer,started FROM ai_chat_turns WHERE 1=1
+    '''SELECT seq,day,question,answer,started,
+      EXISTS(
+        SELECT 1 FROM ai_chat_messages m
+        WHERE m.turn_seq=ai_chat_turns.seq AND m.position=0
+          AND instr(m.payload,'image/')>0
+      ) AS images
+      FROM ai_chat_turns WHERE 1=1
       ${validOnly ? 'AND complete=1' : ''}
       ${keyword.isEmpty ? '' : 'AND (instr(lower(question),lower(?))>0 OR instr(lower(answer),lower(?))>0)'}
       ${from == null ? '' : 'AND day>=?'} ${to == null ? '' : 'AND day<=?'} ${before == null ? '' : 'AND seq<?'}

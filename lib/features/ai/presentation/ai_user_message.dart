@@ -3,7 +3,9 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../application/ai_quote.dart';
 import 'ai_chat_images.dart';
+import 'ai_quote_pill.dart';
 
 /// 用户消息。没有图片时仍走原来的气泡。
 ///
@@ -11,9 +13,36 @@ import 'ai_chat_images.dart';
 /// 圆角跟气泡同一档，边上收一条细线。多张排成对齐的格子，单张按原比例，
 /// 不裁切。
 class AiUserMessage extends StatelessWidget {
-  const AiUserMessage({super.key, required this.message});
+  const AiUserMessage({
+    super.key,
+    required this.message,
+    this.quote,
+    this.onQuoteTap,
+  });
 
   final AiMessage message;
+  final AiQuote? quote;
+  final VoidCallback? onQuoteTap;
+
+  Widget _withQuote(Widget child) {
+    if (quote == null) return child;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 280),
+          child: AiQuotePill(
+            text: quote!.preview,
+            icon: FLucideIcons.quote,
+            onTap: onQuoteTap,
+          ),
+        ),
+        const SizedBox(height: 6),
+        child,
+      ],
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -26,10 +55,15 @@ class AiUserMessage extends StatelessWidget {
         final text = part.text.trim();
         if (text.isNotEmpty) texts.add(text);
       } else {
-        return AiMessageBubble(message: message);
+        return _withQuote(AiMessageBubble(message: message));
       }
     }
-    if (images.isEmpty) return AiMessageBubble(message: message);
+    if (images.isEmpty) {
+      return Align(
+        alignment: AlignmentDirectional.centerEnd,
+        child: _withQuote(AiMessageBubble(message: message)),
+      );
+    }
 
     final theme = AiThemeExtension.of(context);
     return LayoutBuilder(
@@ -42,16 +76,18 @@ class AiUserMessage extends StatelessWidget {
           alignment: AlignmentDirectional.centerEnd,
           child: ConstrainedBox(
             constraints: BoxConstraints(maxWidth: maxWidth),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _UserPhotos(files: images),
-                if (texts.isNotEmpty) ...[
-                  const SizedBox(height: 8),
-                  _UserTextBubble(text: texts.join('\n')),
+            child: _withQuote(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _UserPhotos(files: images),
+                  if (texts.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    _UserTextBubble(text: texts.join('\n')),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         );

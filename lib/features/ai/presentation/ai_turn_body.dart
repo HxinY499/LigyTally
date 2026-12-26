@@ -28,6 +28,7 @@ class AiTurnBody extends StatefulWidget {
     required this.working,
     required this.cards,
     required this.onShare,
+    required this.onQuote,
     this.selecting = false,
     this.fixedMs,
     this.startedAt,
@@ -38,6 +39,7 @@ class AiTurnBody extends StatefulWidget {
   final bool working;
   final AiShareCards cards;
   final VoidCallback onShare;
+  final VoidCallback onQuote;
   final bool selecting;
   final int? fixedMs;
   final DateTime? startedAt;
@@ -127,6 +129,22 @@ class _AiTurnBodyState extends State<AiTurnBody> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     if (copyText.isNotEmpty) _CopyAnswerButton(text: copyText),
+                    if (copyText.isNotEmpty)
+                      Tooltip(
+                        message: '引用',
+                        child: InkWell(
+                          onTap: widget.onQuote,
+                          borderRadius: context.radii.chipAll,
+                          child: Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Icon(
+                              FLucideIcons.quote,
+                              size: 16,
+                              color: context.colors.muted,
+                            ),
+                          ),
+                        ),
+                      ),
                     if (canShare)
                       Tooltip(
                         message: '分享',

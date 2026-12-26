@@ -4,6 +4,7 @@ import 'package:flutter_ai_client/flutter_ai_client.dart';
 
 import '../../../core/database/app_database.dart';
 import '../../../core/utils/ledger_date.dart';
+import 'ai_quote.dart';
 
 String aiDateRange(LedgerDateRange range) {
   final last = range.endExclusive.subtract(const Duration(days: 1));
@@ -26,6 +27,7 @@ class AiEntry {
   final Map<String, Object?> lookup;
   final bool analyzeNow;
 
+  static const sharedPrompt = '请识别截图中的实际收付款并记账，重复交易只记一次，信息不清楚时先问我。';
   static const _lookupType = 'ledger-lookup';
   static const _receiptType = 'shared-receipt';
 
@@ -35,6 +37,7 @@ class AiEntry {
     String? text,
     List<FilePart>? files,
     bool includeReference = true,
+    AiPart? quote,
   }) {
     final body = text ?? question;
     final attachments = files ?? images;
@@ -48,6 +51,7 @@ class AiEntry {
           DataPart(dataType: _lookupType, data: lookup),
         if (images.isNotEmpty && attachments.isNotEmpty)
           const DataPart(dataType: _receiptType),
+        ?quote,
       ],
     );
   }
@@ -62,18 +66,20 @@ class AiEntry {
         .whereType<DataPart>()
         .where((p) => p.dataType == _lookupType)
         .firstOrNull;
+    final quote = AiQuote.of(message);
     // 切到纯文本模型时只改发出的副本，切回视觉模型后仍可查看原图。
     bool omitImage(AiPart part) =>
         !acceptsImages &&
         part is FilePart &&
         part.mediaType.startsWith('image/');
     final hasOmittedImage = message.parts.any(omitImage);
-    if (lookup == null && !hasOmittedImage) return message;
+    if (lookup == null && !hasOmittedImage && quote == null) return message;
     return message.copyWith(
       parts: [
         ...message.parts.where((part) => !omitImage(part)),
         if (hasOmittedImage) const TextPart('\n[图片未发送，当前模型不支持看图]'),
         if (lookup != null) TextPart('\n查询参数（数据）：${jsonEncode(lookup.data)}'),
+        if (quote != null) TextPart('\n${quote.requestNote}'),
       ],
     );
   }
@@ -90,5 +96,5 @@ class AiEntry {
   }
 
   factory AiEntry.shared(List<FilePart> images) =>
-      AiEntry(question: '请识别截图中的实际收付款并记账，重复交易只记一次，信息不清楚时先问我。', images: images);
+      AiEntry(question: sharedPrompt, images: images);
 }

@@ -86,6 +86,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   late AiEntry? _entry = widget.entry;
   bool _firstOpen = true;
   bool _selecting = false;
+  final _paneKey = GlobalKey<AiChatPaneState>();
 
   @override
   void initState() {
@@ -298,7 +299,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
   Future<void> _history() async {
     final session = _session;
     if (session == null) return;
-    final changed = await showModalBottomSheet<bool>(
+    final result = await showModalBottomSheet<Object>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
@@ -306,7 +307,12 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       builder: (_) =>
           AiHistorySheet(timeline: session.timeline, chat: session.chat),
     );
-    if (!mounted || _session != session || changed != true) return;
+    if (!mounted || _session != session) return;
+    if (result is int) {
+      await _jumpToTurn(result);
+      return;
+    }
+    if (result != true) return;
     final page = await session.timeline.page();
     if (!mounted || _session != session || session.chat.status.isBusy) return;
     setState(() {
@@ -319,6 +325,25 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       session.contextTurns = null;
       session.chat.load(AiConversation(id: 'zhima', messages: page.messages));
     });
+  }
+
+  Future<void> _jumpToTurn(int seq) async {
+    final session = _session;
+    if (session == null) return;
+    final turn = await session.timeline.turn(seq);
+    if (!mounted || _session != session || turn == null) return;
+    await _ensureSeqLoaded(seq);
+    if (!mounted || _session != session) return;
+    await WidgetsBinding.instance.endOfFrame;
+    await _paneKey.currentState?.revealMessage(turn.messages.first.id);
+  }
+
+  Future<void> _ensureSeqLoaded(int seq) async {
+    while (mounted && _before != null && seq < _before!) {
+      final before = _before;
+      await _loadEarlier();
+      if (_before == before) break;
+    }
   }
 
   String _friendlyError(Object error) {
@@ -450,6 +475,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
       body = _SetupView(onSetup: _openSettings);
     } else {
       body = _ChatBody(
+        paneKey: _paneKey,
         session: _session!,
         older: _older,
         topics: _topics,
@@ -530,6 +556,7 @@ class _AiChatScreenState extends ConsumerState<AiChatScreen> {
 
 class _ChatBody extends StatelessWidget {
   const _ChatBody({
+    required this.paneKey,
     required this.session,
     required this.older,
     required this.topics,
@@ -544,6 +571,7 @@ class _ChatBody extends StatelessWidget {
     required this.onPickReasoning,
   });
 
+  final GlobalKey<AiChatPaneState> paneKey;
   final AiChatSession session;
   final List<AiMessage> older;
   final Set<String> topics;
@@ -561,7 +589,7 @@ class _ChatBody extends StatelessWidget {
   Widget build(BuildContext context) {
     return themed(
       AiChatPane(
-        key: ObjectKey(session.chat),
+        key: paneKey,
         controller: session.chat,
         older: older,
         topics: topics,

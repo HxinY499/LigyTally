@@ -7,11 +7,13 @@ import 'package:flutter_ai_elements/flutter_ai_elements.dart';
 import 'package:forui/forui.dart';
 
 import '../../../core/theme/app_motion.dart';
-import '../../../core/utils/ledger_date.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/ledger_date.dart';
+import '../../../shared/widgets/app_widgets.dart';
 import '../application/ai_entry.dart';
 import '../application/ai_message_share.dart';
 import '../application/ai_questions.dart';
+import '../application/ai_quote.dart';
 import '../application/ai_turn_format.dart';
 import 'ai_arrival.dart';
 import 'ai_chat_scroll.dart';
@@ -105,10 +107,10 @@ class AiChatPane extends StatefulWidget {
   final int? Function(String messageId)? elapsedOverride;
 
   @override
-  State<AiChatPane> createState() => _AiChatPaneState();
+  State<AiChatPane> createState() => AiChatPaneState();
 }
 
-class _AiChatPaneState extends State<AiChatPane> {
+class AiChatPaneState extends State<AiChatPane> {
   List<AiMessage> get _all => widget.older.isEmpty
       ? widget.controller.messages
       : [...widget.older, ...widget.controller.messages];
@@ -116,8 +118,11 @@ class _AiChatPaneState extends State<AiChatPane> {
   Map<String, AiShareMessage>? _choices;
   final Set<String> _selected = {};
   final _rowKeys = <String, GlobalKey>{};
+  final _composerKey = GlobalKey<AiComposerBarState>();
   bool get _selecting => _choices != null;
   final ScrollController _scroll = AiChatScrollController();
+  String? _highlightId;
+  Timer? _highlightTimer;
   late int _messageCount;
   String? _sentId;
   Set<String> _seen = {};
@@ -170,8 +175,102 @@ class _AiChatPaneState extends State<AiChatPane> {
   @override
   void dispose() {
     widget.controller.removeListener(_onChat);
+    _highlightTimer?.cancel();
     _scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> revealMessage(String messageId) async {
+    for (var i = 0; i < 40; i++) {
+      if (_rowKeyFor(messageId) != null) break;
+      final load = widget.loadEarlier;
+      if (load == null) break;
+      await load();
+      if (!mounted) return;
+      await WidgetsBinding.instance.endOfFrame;
+    }
+    if (!mounted) return;
+    final rowKey = _rowKeyFor(messageId);
+    if (rowKey == null) {
+      showAppToast(context, message: '原消息已不在记录中');
+      return;
+    }
+    setState(() => _highlightId = messageId);
+    _highlightTimer?.cancel();
+    _highlightTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) setState(() => _highlightId = null);
+    });
+    for (var i = 0; i < 48; i++) {
+      final ctx = _rowKeys[rowKey]?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        if (!mounted) return;
+        final reduce =
+            MediaQuery.disableAnimationsOf(context) ||
+            MediaQuery.accessibleNavigationOf(context);
+        final duration = context.motion(const Duration(milliseconds: 280));
+        await Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.28,
+          duration: reduce ? Duration.zero : duration,
+          curve: Curves.easeOutCubic,
+        );
+        return;
+      }
+      if (!_scroll.hasClients) return;
+      final pos = _scroll.position;
+      final next = (pos.pixels + pos.viewportDimension * 0.82).clamp(
+        0.0,
+        pos.maxScrollExtent,
+      );
+      if ((next - pos.pixels).abs() < 1) {
+        if (pos.pixels > 1) {
+          _scroll.jumpTo(0);
+          await WidgetsBinding.instance.endOfFrame;
+          continue;
+        }
+        return;
+      }
+      _scroll.jumpTo(next);
+      await WidgetsBinding.instance.endOfFrame;
+    }
+  }
+
+  String? _rowKeyFor(String messageId) {
+    for (final message in _all) {
+      if (message.id == messageId && message.role == AiRole.user) {
+        return 'message-$messageId';
+      }
+    }
+    String? userId;
+    for (final message in _all) {
+      if (message.role == AiRole.user) userId = message.id;
+      if (message.id == messageId && userId != null) return 'reply-$userId';
+    }
+    return null;
+  }
+
+  void _quoteUser(AiMessage message) {
+    final quote = AiQuote.fromUser(message);
+    if (quote == null) return;
+    _composerKey.currentState?.attachQuote(quote);
+  }
+
+  void _quoteAssistant(List<AiMessage> turn) {
+    final quote = AiQuote.fromAssistant(turn);
+    if (quote == null) return;
+    _composerKey.currentState?.attachQuote(quote);
+  }
+
+  Widget _highlight(String? id, Widget child) {
+    final on = id != null && id == _highlightId;
+    return AnimatedContainer(
+      duration: context.motion(const Duration(milliseconds: 180)),
+      decoration: BoxDecoration(
+        color: on ? context.colors.primarySoft.withValues(alpha: 0.72) : null,
+        borderRadius: context.radii.cardAll,
+      ),
+      child: child,
+    );
   }
 
   void _onChat() {
@@ -291,6 +390,7 @@ class _AiChatPaneState extends State<AiChatPane> {
           child: ConstrainedBox(
             constraints: BoxConstraints(maxHeight: constraints.maxHeight),
             child: AiComposerBar(
+              key: _composerKey,
               controller: widget.controller,
               entry: widget.entry,
               onTyping: widget.onTyping,
@@ -541,6 +641,7 @@ class _AiChatPaneState extends State<AiChatPane> {
           final body = AiTurnBody(
             cards: _cards,
             onShare: () => _share(turn.first.id, row.key),
+            onQuote: () => _quoteAssistant(turn),
             selecting: _selecting,
             turn: turn,
             results: toolResultsIn(turn),
@@ -556,11 +657,15 @@ class _AiChatPaneState extends State<AiChatPane> {
             child: _shareRow(
               row.key,
               message?.id,
-              index == 0 ? AiReplyAnchor(child: body) : body,
+              _highlight(
+                message?.id,
+                index == 0 ? AiReplyAnchor(child: body) : body,
+              ),
             ),
           );
         }
         // 本地查询定位和分享来源属于请求元数据，不显示为消息标签。
+        final quote = AiQuote.of(message);
         final visible = message.copyWith(
           parts: message.parts.where((part) => part is! DataPart).toList(),
         );
@@ -570,17 +675,25 @@ class _AiChatPaneState extends State<AiChatPane> {
           child: _shareRow(
             row.key,
             message.id,
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: AiArrival(
-                id: 'bubble',
-                bubble: true,
-                child: AiUserActions(
-                  message: visible,
-                  onShare: () => _share(message.id, row.key),
-                  child: AiUserMessage(
-                    key: ValueKey(message.id),
+            _highlight(
+              message.id,
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: AiArrival(
+                  id: 'bubble',
+                  bubble: true,
+                  child: AiUserActions(
                     message: visible,
+                    onShare: () => _share(message.id, row.key),
+                    onQuote: () => _quoteUser(message),
+                    child: AiUserMessage(
+                      key: ValueKey(message.id),
+                      message: visible,
+                      quote: quote,
+                      onQuoteTap: quote == null
+                          ? null
+                          : () => unawaited(revealMessage(quote.messageId)),
+                    ),
                   ),
                 ),
               ),
