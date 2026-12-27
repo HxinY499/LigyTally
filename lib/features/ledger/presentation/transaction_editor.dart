@@ -343,7 +343,7 @@ class _TransactionEditorState extends ConsumerState<TransactionEditor> {
             ),
             ListTile(
               leading: const Icon(FLucideIcons.images),
-              title: const Text('从相册选择（可多选）'),
+              title: const Text('从相册选择'),
               onTap: () => Navigator.pop(context, ImageSource.gallery),
             ),
           ],

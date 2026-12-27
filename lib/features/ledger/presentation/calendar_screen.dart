@@ -22,7 +22,9 @@ import 'transaction_editor.dart';
 ///
 /// 两个层级问的是同一个问题的不同尺度：
 /// - **月层级**：一屏一个月，横滑翻月，一格一天。点某天在下方展开当天账单。
-/// - **年层级**：一屏一年，一格一月。点某个月下钻到那个月的月历。
+/// - **年层级**：一屏一年，横滑翻年，一格一月。点某个月下钻到那个月的月历。
+///
+/// 周期条左侧是当前月 / 年，右侧「月 | 年」切换层级。翻月 / 翻年只靠横滑。
 ///
 /// 顶部的口径 tab（收支 / 结余）同时决定格子里显示哪个数和热力按哪个量
 /// 上色——两者不一致的话，切到「结余」还按支出深浅上色就自相矛盾了。
@@ -85,6 +87,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   late int _year;
   late PageController _pageController;
 
+  /// 年层级的横滑控制器。只在年视图挂上树，进年视图时按当前年重建。
+  PageController? _yearPageController;
+
   /// true 时展示一年十二格，false 时展示可横滑的月历。
   bool _yearLevel = false;
 
@@ -107,32 +112,16 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
   @override
   void dispose() {
     _pageController.dispose();
+    _yearPageController?.dispose();
     super.dispose();
   }
 
-  void _shift(int direction) {
-    if (_yearLevel) {
-      final year = _year + direction;
-      if (year < _kFirstYear || year > _kLastYear) return;
-      setState(() => _year = year);
-      return;
-    }
-    final page = _monthPage(_month) + direction;
-    if (page < 0 || page >= _kMonthPageCount) return;
-    final duration = context.motion(const Duration(milliseconds: 260));
-    if (duration == Duration.zero || MediaQuery.disableAnimationsOf(context)) {
-      _pageController.jumpToPage(page);
-      return;
-    }
-    _pageController.animateToPage(
-      page,
-      duration: duration,
-      curve: Curves.easeOutCubic,
-    );
-  }
-
-  void _toggleLevel() {
-    if (_yearLevel) {
+  /// 切到月视图或年视图。点已经选中的那一档不做事。
+  ///
+  /// 从年回到月：停在当前年里上次看的那个月；若上次看的月不在这一年，落到一月。
+  void _setYearLevel(bool yearLevel) {
+    if (yearLevel == _yearLevel) return;
+    if (!yearLevel) {
       _showMonth(DateTime(_year, _month.year == _year ? _month.month : 1));
       return;
     }
@@ -140,6 +129,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
       _year = _month.year;
       _yearLevel = true;
       _selectedDay = null;
+      _yearPageController?.dispose();
+      _yearPageController = PageController(initialPage: _year - _kFirstYear);
     });
   }
 
@@ -240,9 +231,8 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
           delegate: _PeriodBarDelegate(
             label: _yearLevel ? '$_year 年' : formatMonth(_month),
             yearLevel: _yearLevel,
-            onShift: _shift,
             onPick: _pickPeriod,
-            onToggleLevel: _toggleLevel,
+            onYearLevelChanged: _setYearLevel,
           ),
         ),
         SliverPadding(
@@ -260,9 +250,11 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
               ),
               const SizedBox(height: 12),
               if (_yearLevel)
-                _YearLevel(
-                  year: _year,
+                _YearPager(
+                  controller: _yearPageController!,
                   metric: _metric,
+                  onPageChanged: (page) =>
+                      setState(() => _year = _kFirstYear + page),
                   onPickMonth: (month) => _showMonth(month),
                 )
               else
@@ -307,9 +299,9 @@ class _CalendarScreenState extends ConsumerState<CalendarScreen> {
 
 const double _kPeriodBarHeight = 52;
 
-/// `‹  2026 年 8 月  ›`：两侧翻页；点月份弹出滚轮跳月；旁边箭头切年/月层级。
+/// 左侧当前月 / 年，右侧「月 | 年」小胶囊。点日期弹出滚轮跳月。
 ///
-/// 左右箭头的手势语言直接照搬统计页的周期切换。点月份弹出的滚轮和明细页
+/// 翻月 / 翻年只靠横滑。点月份弹出的滚轮和明细页
 /// 吸顶条是同一份 [showMonthPicker]——滑动是挨着翻，点选是随便跳，两套都要。
 ///
 /// 底板与明细页吸顶月份条共用 [AppChromeGlass]：内容穿过去时才挂毛玻璃，
@@ -318,16 +310,14 @@ class _PeriodBarDelegate extends SliverPersistentHeaderDelegate {
   const _PeriodBarDelegate({
     required this.label,
     required this.yearLevel,
-    required this.onShift,
     required this.onPick,
-    required this.onToggleLevel,
+    required this.onYearLevelChanged,
   });
 
   final String label;
   final bool yearLevel;
-  final ValueChanged<int> onShift;
   final VoidCallback onPick;
-  final VoidCallback onToggleLevel;
+  final ValueChanged<bool> onYearLevelChanged;
 
   @override
   double get minExtent => _kPeriodBarHeight;
@@ -350,74 +340,43 @@ class _PeriodBarDelegate extends SliverPersistentHeaderDelegate {
         child: SizedBox(
           height: _kPeriodBarHeight,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               children: [
-                _ArrowButton(
-                  icon: FLucideIcons.chevronLeft,
-                  tooltip: yearLevel ? '上一年' : '上个月',
-                  onTap: () => onShift(-1),
-                ),
                 Expanded(
-                  child: Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Tooltip(
-                            message: '选择月份',
-                            child: InkWell(
-                              onTap: onPick,
-                              borderRadius: context.radii.chipAll,
-                              highlightColor: colors.pressed,
-                              splashColor: colors.ripple,
-                              child: Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 8,
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: Text(
-                                    label,
-                                    style: TextStyle(
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w600,
-                                      color: colors.ink,
-                                    ),
-                                  ),
-                                ),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Tooltip(
+                      message: '选择月份',
+                      child: InkWell(
+                        onTap: onPick,
+                        borderRadius: context.radii.chipAll,
+                        highlightColor: colors.pressed,
+                        splashColor: colors.ripple,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 8,
+                          ),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w600,
+                                color: colors.ink,
                               ),
                             ),
                           ),
                         ),
-                        Tooltip(
-                          message: yearLevel ? '月视图' : '年视图',
-                          child: InkWell(
-                            onTap: onToggleLevel,
-                            borderRadius: context.radii.chipAll,
-                            highlightColor: colors.pressed,
-                            splashColor: colors.ripple,
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Icon(
-                                yearLevel
-                                    ? FLucideIcons.chevronDown
-                                    : FLucideIcons.chevronUp,
-                                size: 16,
-                                color: colors.muted,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
-                _ArrowButton(
-                  icon: FLucideIcons.chevronRight,
-                  tooltip: yearLevel ? '下一年' : '下个月',
-                  onTap: () => onShift(1),
+                _LevelSwitch(
+                  yearLevel: yearLevel,
+                  onChanged: onYearLevelChanged,
                 ),
               ],
             ),
@@ -472,33 +431,96 @@ class _TodayAction extends StatelessWidget {
   }
 }
 
-class _ArrowButton extends StatelessWidget {
-  const _ArrowButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
+/// 周期条右侧的「月 | 年」小胶囊。
+///
+/// 轨道、滑块和字色跟本页「收支 / 结余」同一套：浅底、白滑块、选中用
+/// [AppColors.action]。收成内容宽度，不跟口径 tab 抢整行。
+class _LevelSwitch extends StatelessWidget {
+  const _LevelSwitch({required this.yearLevel, required this.onChanged});
 
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
+  final bool yearLevel;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Tooltip(
-      message: tooltip,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 20,
-        containedInkWell: true,
-        customBorder: const CircleBorder(),
-        highlightColor: colors.pressed,
-        splashColor: colors.ripple,
-        child: SizedBox.square(
-          dimension: 40,
-          child: Center(child: Icon(icon, size: 20, color: colors.ink)),
-        ),
+    const labels = ['月', '年'];
+    final selected = yearLevel ? 1 : 0;
+    final duration = context.motion(const Duration(milliseconds: 180));
+    return Container(
+      height: 32,
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: colors.fill,
+        borderRadius: context.radii.blockAll,
+      ),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: IgnorePointer(
+              child: AnimatedAlign(
+                duration: duration,
+                curve: Curves.easeOutCubic,
+                alignment: Alignment(selected == 0 ? -1 : 1, 0),
+                child: FractionallySizedBox(
+                  widthFactor: 0.5,
+                  heightFactor: 1,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: colors.surface,
+                      borderRadius: BorderRadius.circular(
+                        math.max(0, context.radii.block - 3),
+                      ),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x14101828),
+                          offset: Offset(0, 1),
+                          blurRadius: 3,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          IntrinsicWidth(
+            child: Row(
+              children: [
+                for (var i = 0; i < labels.length; i++)
+                  Expanded(
+                    child: Tooltip(
+                      message: i == 0 ? '月视图' : '年视图',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => onChanged(i == 1),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          child: Center(
+                            child: AnimatedDefaultTextStyle(
+                              duration: duration,
+                              style: DefaultTextStyle.of(context).style
+                                  .copyWith(
+                                    fontSize: 13,
+                                    height: 1.2,
+                                    fontWeight: selected == i
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    color: selected == i
+                                        ? colors.action
+                                        : colors.muted,
+                                  ),
+                              child: Text(labels[i]),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -643,6 +665,7 @@ class _MonthLevel extends StatelessWidget {
           SizedBox(
             height: _kMonthPageHeight,
             child: PageView.builder(
+              key: const ValueKey('calendar-month-pager'),
               controller: controller,
               onPageChanged: onPageChanged,
               itemCount: _kMonthPageCount,
@@ -968,13 +991,52 @@ const double _kMonthTileHeight = 68;
 /// 密度调大一档就会顶出去；三列换来的行数（4 行）一屏仍然放得下。
 const int _kYearColumns = 3;
 
+/// 年层级页高 = 四行月格 + 底部合计行。PageView 的页高不能随年而变。
+const double _kYearPageHeight =
+    _kMonthTileHeight * 4 + _kTotalDividerHeight + _kTotalContentHeight;
+
+/// 年层级：白面卡片里横滑翻年，每页一年十二格。
+class _YearPager extends StatelessWidget {
+  const _YearPager({
+    required this.controller,
+    required this.metric,
+    required this.onPageChanged,
+    required this.onPickMonth,
+  });
+
+  final PageController controller;
+  final _Metric metric;
+  final ValueChanged<int> onPageChanged;
+  final ValueChanged<DateTime> onPickMonth;
+
+  @override
+  Widget build(BuildContext context) {
+    return _CalendarCard(
+      child: SizedBox(
+        height: _kYearPageHeight,
+        child: PageView.builder(
+          key: const ValueKey('calendar-year-pager'),
+          controller: controller,
+          onPageChanged: onPageChanged,
+          itemCount: _kLastYear - _kFirstYear + 1,
+          itemBuilder: (context, page) => _YearPage(
+            year: _kFirstYear + page,
+            metric: metric,
+            onPickMonth: onPickMonth,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// 年层级：一年十二格，每格是那个月的收支。
 ///
 /// 单位是**月**而不是天。整年按天铺开（GitHub 贡献图那种）只剩颜色一个
 /// 通道，读得出「哪段时间在花钱」，读不出「三月花了多少」——而从年视图
 /// 往下找的动作恰恰是先挑月份。所以这一层直接按月聚合，格子里放金额。
-class _YearLevel extends ConsumerWidget {
-  const _YearLevel({
+class _YearPage extends ConsumerWidget {
+  const _YearPage({
     required this.year,
     required this.metric,
     required this.onPickMonth,
@@ -995,18 +1057,16 @@ class _YearLevel extends ConsumerWidget {
       ),
       builder: (context, snapshot) {
         final points = snapshot.data ?? const <TrendPoint>[];
-        return _CalendarCard(
-          child: Column(
-            children: [
-              _YearGrid(
-                year: year,
-                metric: metric,
-                byMonth: {for (final point in points) point.bucket: point},
-                onPickMonth: onPickMonth,
-              ),
-              _TotalRow(points: points, metric: metric),
-            ],
-          ),
+        return Column(
+          children: [
+            _YearGrid(
+              year: year,
+              metric: metric,
+              byMonth: {for (final point in points) point.bucket: point},
+              onPickMonth: onPickMonth,
+            ),
+            _TotalRow(points: points, metric: metric),
+          ],
         );
       },
     );

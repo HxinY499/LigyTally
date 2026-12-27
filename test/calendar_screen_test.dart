@@ -25,8 +25,11 @@ import 'package:ligy_tally/features/ledger/presentation/transaction_editor.dart'
 /// 9. 点当天面板标题行打开记一笔（与明细页日卡 header 同一手势）
 /// 10. 空格日期更淡，和有账的格分开
 /// 11. 点月份标题弹出和明细页同一套滚轮，确定后跳到该月
+/// 12. 周期条没有左右箭头，右侧「月 | 年」切换层级；年层级横滑翻年
 const _monthCaption = '点某天查看当天账单';
 const _yearCaption = '点某个月进入当月月历';
+const _monthPager = ValueKey('calendar-month-pager');
+const _yearPager = ValueKey('calendar-year-pager');
 
 void main() {
   final now = DateTime.now();
@@ -112,6 +115,20 @@ void main() {
     await tester.pump(Duration.zero);
   }
 
+  Future<void> swipePager(
+    WidgetTester tester,
+    Key key, {
+    required bool forward,
+  }) async {
+    await tester.fling(find.byKey(key), Offset(forward ? -400 : 400, 0), 1000);
+    await settle(tester);
+  }
+
+  Future<void> openYearView(WidgetTester tester) async {
+    await tester.tap(find.byTooltip('年视图'));
+    await settle(tester);
+  }
+
   testWidgets('月层级：每格是当天的支出与收入，不是月合计', (tester) async {
     await pumpCalendar(tester, await seed());
 
@@ -142,8 +159,7 @@ void main() {
   testWidgets('月层级：横向翻月读到上个月的数', (tester) async {
     await pumpCalendar(tester, await seed());
 
-    await tester.tap(find.byTooltip('上个月'));
-    await settle(tester);
+    await swipePager(tester, _monthPager, forward: false);
 
     expect(find.text('-56'), findsOneWidget);
     expect(find.text('-12'), findsNothing);
@@ -159,8 +175,7 @@ void main() {
   testWidgets('年层级：一格一月，格里是当月合计', (tester) async {
     await pumpCalendar(tester, await seed());
 
-    await tester.tap(find.byIcon(FLucideIcons.chevronUp));
-    await settle(tester);
+    await openYearView(tester);
 
     expect(find.text(_yearCaption), findsOneWidget);
     expect(find.text('${now.year} 年'), findsOneWidget);
@@ -176,8 +191,7 @@ void main() {
 
   testWidgets('年层级：点某个月落回该月的月层级', (tester) async {
     await pumpCalendar(tester, await seed());
-    await tester.tap(find.byIcon(FLucideIcons.chevronUp));
-    await settle(tester);
+    await openYearView(tester);
 
     await tester.tap(find.text('3 月'));
     await settle(tester);
@@ -233,8 +247,7 @@ void main() {
     await settle(tester);
     expect(find.text('记一笔'), findsNothing);
 
-    await tester.tap(find.byTooltip('上个月'));
-    await settle(tester);
+    await swipePager(tester, _monthPager, forward: false);
     expect(find.text(formatMonth(lastMonth)), findsWidgets);
 
     await tester.tap(find.byTooltip('返回'));
@@ -252,8 +265,7 @@ void main() {
     final day = DateTime(now.year, month, 1);
     await tester.tap(find.byTooltip('日历'));
     await settle(tester);
-    await tester.tap(find.byIcon(FLucideIcons.chevronUp));
-    await settle(tester);
+    await openYearView(tester);
     await tester.tap(find.text('$month 月'));
     await settle(tester);
     expect(find.text(formatMonth(day)), findsOneWidget);
@@ -316,8 +328,7 @@ void main() {
     expect(offset, greaterThan(0));
     await tester.tap(find.byTooltip('日历'));
     await settle(tester);
-    await tester.tap(find.byTooltip('上个月'));
-    await settle(tester);
+    await swipePager(tester, _monthPager, forward: false);
     await tester.binding.handlePopRoute();
     await settle(tester);
     expect(scroll.offset, closeTo(offset, 1));
@@ -335,8 +346,7 @@ void main() {
   testWidgets('页头「今」：从其他月回到今天并展开当天', (tester) async {
     await pumpCalendar(tester, await seed());
 
-    await tester.tap(find.byTooltip('上个月'));
-    await settle(tester);
+    await swipePager(tester, _monthPager, forward: false);
     expect(find.text(formatMonth(lastMonth)), findsWidgets);
 
     await tester.tap(find.byTooltip('回到今天'));
@@ -397,6 +407,45 @@ void main() {
       findsWidgets,
     );
     expect(find.text(_monthCaption), findsOneWidget);
+
+    await teardownTree(tester);
+  });
+
+  testWidgets('周期条：没有左右箭头，月年胶囊切换层级', (tester) async {
+    await pumpCalendar(tester, await seed());
+
+    expect(find.byTooltip('上个月'), findsNothing);
+    expect(find.byTooltip('下个月'), findsNothing);
+    expect(find.byTooltip('上一年'), findsNothing);
+    expect(find.byTooltip('下一年'), findsNothing);
+    expect(find.byTooltip('月视图'), findsOneWidget);
+    expect(find.byTooltip('年视图'), findsOneWidget);
+    expect(find.text(formatMonth(thisMonth)), findsOneWidget);
+
+    await openYearView(tester);
+    expect(find.text('${now.year} 年'), findsOneWidget);
+    expect(find.text(_yearCaption), findsOneWidget);
+    expect(find.byTooltip('上一年'), findsNothing);
+    expect(find.byTooltip('下一年'), findsNothing);
+
+    await tester.tap(find.byTooltip('月视图'));
+    await settle(tester);
+    expect(find.text(formatMonth(thisMonth)), findsOneWidget);
+    expect(find.text(_monthCaption), findsOneWidget);
+
+    await teardownTree(tester);
+  });
+
+  testWidgets('年层级：横向翻年读到上一年', (tester) async {
+    await pumpCalendar(tester, await seed());
+    await openYearView(tester);
+
+    await swipePager(tester, _yearPager, forward: false);
+    expect(find.text('${now.year - 1} 年'), findsOneWidget);
+    expect(find.text('${now.year} 年'), findsNothing);
+
+    await swipePager(tester, _yearPager, forward: true);
+    expect(find.text('${now.year} 年'), findsOneWidget);
 
     await teardownTree(tester);
   });
