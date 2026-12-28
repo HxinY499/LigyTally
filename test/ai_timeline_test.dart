@@ -262,6 +262,157 @@ void main() {
     expect(await store.turns(), isEmpty);
     expect(await store.actions(0), isEmpty);
   });
+  List<AiMessage> cancelledSaveTurn({
+    required String id,
+    required String question,
+    required String answer,
+    String note = '模型笔',
+    int amountCents = 544,
+  }) {
+    final time = now;
+    return [
+      AiMessage(
+        id: 'u$id',
+        role: AiRole.user,
+        createdAt: time,
+        parts: [
+          TextPart(question),
+          FilePart(
+            mediaType: 'image/jpeg',
+            bytes: Uint8List.fromList([1, 2, 3]),
+          ),
+        ],
+      ),
+      AiMessage(
+        id: 'c$id',
+        role: AiRole.assistant,
+        createdAt: time,
+        parts: [
+          ToolCallPart(
+            toolName: 'save_transactions',
+            toolCallId: 'c$id',
+            args: {
+              'desc': '识别截图',
+              'items': [
+                {
+                  'kind': 'expense',
+                  'amountCents': amountCents,
+                  'categoryId': 'expense_food',
+                  'accountingDate': '2026-12-26',
+                  'note': note,
+                  'occurredAt': '2026-12-26T18:32:00',
+                },
+              ],
+            },
+          ),
+        ],
+      ),
+      AiMessage(
+        id: 't$id',
+        role: AiRole.tool,
+        createdAt: time,
+        parts: [
+          ToolResultPart(
+            toolCallId: 'c$id',
+            result: const {'ok': false, 'error': '用户取消了这次操作'},
+            isError: true,
+          ),
+        ],
+      ),
+      AiMessage.text(
+        id: 'a$id',
+        role: AiRole.assistant,
+        createdAt: time,
+        text: answer,
+      ),
+    ];
+  }
+
+  test('用户取消记账后这一轮仍算完成，失败和中断轮继续排除', () {
+    final cancelled = cancelledSaveTurn(
+      id: '1',
+      question: '请识别截图中的实际收付款并记账',
+      answer: '老板，这笔您已取消，没有记账。模型笔 5.44 元。',
+    );
+    expect(completeChatTurn(cancelled), isTrue);
+
+    final failed = [
+      ...cancelled.take(2),
+      AiMessage(
+        id: 't-fail',
+        role: AiRole.tool,
+        createdAt: now,
+        parts: const [
+          ToolResultPart(toolCallId: 'c1', result: '记账失败', isError: true),
+        ],
+      ),
+      cancelled.last,
+    ];
+    expect(completeChatTurn(failed), isFalse);
+
+    final questionCancelled = [
+      AiMessage.text(id: 'uq', role: AiRole.user, text: '午饭', createdAt: now),
+      AiMessage(
+        id: 'cq',
+        role: AiRole.assistant,
+        createdAt: now,
+        parts: const [
+          ToolCallPart(
+            toolName: 'ask_user_question',
+            toolCallId: 'cq',
+            args: {},
+          ),
+        ],
+      ),
+      AiMessage(
+        id: 'tq',
+        role: AiRole.tool,
+        createdAt: now,
+        parts: const [
+          ToolResultPart(
+            toolCallId: 'cq',
+            result: {'cancelled': true, 'message': '用户取消回答，请停止本轮操作，不要再问。'},
+          ),
+        ],
+      ),
+      AiMessage.text(
+        id: 'aq',
+        role: AiRole.assistant,
+        createdAt: now,
+        text: '已停止。',
+      ),
+    ];
+    expect(completeChatTurn(questionCancelled), isFalse);
+  });
+
+  test('取消记账后的下一轮仍带上刚才那笔草稿、金额和取消结果', () async {
+    await store.save(
+      cancelledSaveTurn(
+        id: '1',
+        question: '请识别截图中的实际收付款并记账',
+        answer: '老板，这笔您已取消，没有记账。截图里是模型笔，实付5.44元。',
+      ),
+      completed: true,
+    );
+    final ctx = await service.prepare((_) async => '摘要', now: now);
+    expect(ctx.turns, 1);
+    expect(ctx.history.map((m) => m.id), ['u1', 'c1', 't1', 'a1']);
+    final encoded = ctx.history.map((m) => m.toJson()).toList().toString();
+    expect(encoded, contains('模型笔'));
+    expect(encoded, contains('544'));
+    expect(encoded, contains('用户取消了这次操作'));
+    expect(ctx.history.last.text, contains('模型笔'));
+    expect(ctx.history.last.text, contains('5.44'));
+    expect(ctx.history.first.text, contains('曾上传图片'));
+    expect(
+      (await store.search(
+        keyword: '模型笔',
+        validOnly: true,
+      )).single.read<int>('seq'),
+      1,
+    );
+  });
+
   test('20轮压缩至8轮，最近2轮保留调用对；旧图与失败消息均不进入模型', () async {
     for (var i = 0; i < 20; i++) {
       await store.save(turn(i, tool: true, photo: i == 19), completed: true);

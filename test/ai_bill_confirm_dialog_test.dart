@@ -110,6 +110,25 @@ void main() {
     expect(decision.bills.single.categoryName, '交通');
   });
 
+  testWidgets('点取消或点空白处都会取消这次记账确认', (tester) async {
+    _phone(tester);
+    await tester.pumpWidget(host());
+
+    final cancelFuture = await open(tester, _save);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    final cancelled = await cancelFuture;
+    expect(cancelled.approved, isFalse);
+    expect(cancelled.bills, isEmpty);
+
+    final barrierFuture = await open(tester, _save);
+    await tester.tapAt(const Offset(8, 8));
+    await tester.pumpAndSettle();
+    final dismissed = await barrierFuture;
+    expect(dismissed.approved, isFalse);
+    expect(dismissed.bills, isEmpty);
+  });
+
   testWidgets('批量记账清单支持取消勾选单条与点进单笔微调', (tester) async {
     _phone(tester);
     await tester.pumpWidget(host());
