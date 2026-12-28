@@ -25,6 +25,10 @@ class ChatTurn {
   String get answer => messages.last.text;
 }
 
+/// 用户在确认框取消写操作。本轮已经结束，后续指代仍要能看到这笔草稿。
+bool userCancelledWrite(Object? result) =>
+    result is Map && result['error'] == '用户取消了这次操作';
+
 bool completeChatTurn(List<AiMessage> messages) {
   if (messages.isEmpty ||
       messages.first.role != AiRole.user ||
@@ -44,7 +48,9 @@ bool completeChatTurn(List<AiMessage> messages) {
     for (final p in m.parts) {
       if (p is ToolCallPart) pending.add(p.toolCallId);
       if (p is ToolResultPart) {
-        if (!pending.remove(p.toolCallId) || p.isError) return false;
+        if (!pending.remove(p.toolCallId)) return false;
+        if (userCancelledWrite(p.result)) continue;
+        if (p.isError) return false;
         if (p.result case {'cancelled': true} || {'ok': false}) return false;
       }
     }
