@@ -1365,7 +1365,7 @@ class AppDatabase extends _$AppDatabase {
     });
   }
 
-  /// 全部账单图片。占用空间页用来浏览和批量删除。
+  /// 全部账单图片。占用空间页用来浏览、压缩和批量删除。
   ///
   /// 只返回库里有记录的图，不扫磁盘：分类图标、缩略图副本、孤儿文件
   /// 都不该出现在「账单图」里。
@@ -1429,13 +1429,6 @@ class AppDatabase extends _$AppDatabase {
         height: Value(height),
       ),
     );
-  }
-
-  /// 回收数据库文件里的空闲页，让删除后的文件真正变小。
-  ///
-  /// VACUUM 会重建整个库文件，不能包在事务里，所以这里直接发裸语句。
-  Future<void> compact() async {
-    await customStatement('VACUUM');
   }
 
   Future<void> saveTransaction({

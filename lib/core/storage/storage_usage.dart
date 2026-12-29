@@ -205,19 +205,6 @@ class StorageUsageService {
   bool _isWallpaper(String relative) =>
       relative.replaceAll(r'\', '/') == kWallpaperRelativePath;
 
-  /// 对数据库做 VACUUM，返回文件缩小的字节数。
-  ///
-  /// 删账单和删图只是把页标记为空闲，文件不会变小。没有这一步，用户删完
-  /// 几百张图会发现「数据」那一行纹丝不动，以为没删掉。
-  Future<int> compactDatabase() async {
-    final path = await database.mainDatabaseFilePath();
-    if (path == null) return 0;
-    final before = await _databaseBytes();
-    await database.compact();
-    final after = await _databaseBytes();
-    return after < before ? before - after : 0;
-  }
-
   /// 库里仍在引用的相对路径。
   Future<({Set<String> images, Set<String> icons, int imageCount})>
   _livePaths() async {

@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:forui/forui.dart';
 
-import '../../../core/media/image_storage.dart';
 import '../../../core/storage/storage_usage.dart';
 import '../../../core/theme/app_text.dart';
 import '../../../core/theme/app_theme.dart';
@@ -13,12 +12,13 @@ import 'storage_images_screen.dart';
 
 /// 正在进行的清理动作。同一时刻只允许一个，否则两条清理会互相删对方正在
 /// 统计的文件。
-enum _StorageTask { cache, orphans, vacuum, recompress }
+enum _StorageTask { cache, orphans }
 
-/// 占用空间：账本占了多少、哪些能一键腾出来、怎么在不删图的前提下变小。
+/// 占用空间：账本占了多少、哪些能一键腾出来。
 ///
-/// 独立成页而不是塞进设置行：这里有四个会改磁盘的动作，每个都要交代清楚
-/// 「删的是什么、账单会不会没」，一行副标题写不下。
+/// 独立成页而不是塞进设置行：这里有会改磁盘的动作，每个都要交代清楚
+/// 「删的是什么、账单会不会没」，一行副标题写不下。账单图片的浏览、
+/// 压缩和删除进图库页处理。
 class StorageScreen extends ConsumerStatefulWidget {
   const StorageScreen({super.key});
 
@@ -28,7 +28,6 @@ class StorageScreen extends ConsumerStatefulWidget {
 
 class _StorageScreenState extends ConsumerState<StorageScreen> {
   _StorageTask? _task;
-  String? _progress;
 
   bool get _busy => _task != null;
 
@@ -63,10 +62,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _task = null;
-          _progress = null;
-        });
+        setState(() => _task = null);
         await ref.read(storageUsageProvider.notifier).refresh();
       }
     }
@@ -93,32 +89,6 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
     confirmMessage:
         '删除这些不属于任何账单的图片文件。所有账单和它们的图片都会保留，'
         '但被删掉的文件无法恢复。',
-  );
-
-  Future<void> _compactDatabase() => _run(_StorageTask.vacuum, () async {
-    final freed = await ref.read(storageUsageServiceProvider).compactDatabase();
-    return freed == 0 ? '数据库已经是最紧凑的' : '已回收 ${formatStorageBytes(freed)}';
-  });
-
-  Future<void> _recompress() => _run(
-    _StorageTask.recompress,
-    () async {
-      final result = await ref
-          .read(ledgerServiceProvider)
-          .recompressLargeImages(
-            onProgress: (done, total) {
-              if (!mounted || total == 0) return;
-              setState(() => _progress = '$done / $total');
-            },
-          );
-      if (result.candidateCount == 0) return '所有图片都已经是压缩后的尺寸';
-      if (result.compressedCount == 0) return '这些图片已经没有压缩空间了';
-      return '已压缩 ${result.compressedCount} 张，'
-          '省下 ${formatStorageBytes(result.freedBytes)}';
-    },
-    confirmMessage:
-        '把尺寸偏大的账单图重新压到 $kRecompressMaxSide 像素以内。'
-        '账单和图片都会保留，但画质会下降且无法还原。',
   );
 
   Future<void> _openImages() async {
@@ -160,7 +130,7 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             title: '账单图片',
             subtitle: usage.imageCount == 0
                 ? '还没有加过图片'
-                : '${usage.imageCount} 张，可逐张浏览和删除',
+                : '${usage.imageCount} 张，可浏览、压缩和删除',
             value: formatStorageBytes(usage.imageBytes),
             showChevron: true,
             onTap: _busy ? null : _openImages,
@@ -201,32 +171,6 @@ class _StorageScreenState extends ConsumerState<StorageScreen> {
             trailing: _task == _StorageTask.orphans ? const RowSpinner() : null,
             showChevron: !_busy && usage.orphanFileCount > 0,
             onTap: _busy || usage.orphanFileCount == 0 ? null : _clearOrphans,
-          ),
-          SettingsItem(
-            icon: FLucideIcons.minimize2,
-            title: '压缩数据库',
-            subtitle: '回收删除账单后留下的空洞',
-            trailing: _task == _StorageTask.vacuum ? const RowSpinner() : null,
-            showChevron: !_busy,
-            onTap: _busy ? null : _compactDatabase,
-          ),
-        ],
-      ),
-      const SizedBox(height: 18),
-      const SectionLabel('不删图也能变小'),
-      SettingsCard(
-        children: [
-          SettingsItem(
-            icon: FLucideIcons.imageDown,
-            title: '压缩已有图片',
-            subtitle: _task == _StorageTask.recompress && _progress != null
-                ? '正在压缩 $_progress'
-                : '把大图压到 $kRecompressMaxSide 像素以内，账单和图片都保留',
-            trailing: _task == _StorageTask.recompress
-                ? const RowSpinner()
-                : null,
-            showChevron: !_busy,
-            onTap: _busy ? null : _recompress,
           ),
         ],
       ),
