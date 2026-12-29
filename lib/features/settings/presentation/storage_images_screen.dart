@@ -29,9 +29,9 @@ enum _GalleryMode {
   final String label;
 }
 
-/// 占用空间里的账单图库：浏览全部账单图，并批量删除以腾出空间。
+/// 占用空间里的账单图库：浏览全部账单图，并按选中集合压缩或删除以腾出空间。
 ///
-/// 删的是图片，不是账单。分类图标不在这里出现。
+/// 压缩和删除动的都是图片，不是账单。分类图标不在这里出现。
 class StorageImagesScreen extends ConsumerStatefulWidget {
   const StorageImagesScreen({super.key});
 
@@ -40,12 +40,17 @@ class StorageImagesScreen extends ConsumerStatefulWidget {
       _StorageImagesScreenState();
 }
 
+enum _BusyAction { compress, delete }
+
 class _StorageImagesScreenState extends ConsumerState<StorageImagesScreen> {
   bool _selecting = false;
-  bool _busy = false;
+  _BusyAction? _busyAction;
+  String? _progress;
   _GalleryMode _mode = _GalleryMode.newest;
   final Set<String> _selected = {};
   late Stream<List<LedgerImageItem>> _images = _streamFor(_mode);
+
+  bool get _busy => _busyAction != null;
 
   /// 按账单分组时仍取「新的在前」，组内顺序才是自然的；组之间再按合计大小
   /// 重排（见 [_groupsOf]）——跨行汇总排序在这条 SQL 里做不到。
@@ -92,7 +97,8 @@ class _StorageImagesScreenState extends ConsumerState<StorageImagesScreen> {
   Future<void> _openTransaction(_ImageGroup group) async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) => TransactionEditor(existing: group.items.first.ledgerItem),
+        builder: (_) =>
+            TransactionEditor(existing: group.items.first.ledgerItem),
       ),
     );
   }
@@ -184,7 +190,7 @@ class _StorageImagesScreenState extends ConsumerState<StorageImagesScreen> {
       confirmLabel: '删除',
     );
     if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
+    setState(() => _busyAction = _BusyAction.delete);
     try {
       await ref.read(ledgerServiceProvider).deleteImages(chosen);
       if (!mounted) return;
@@ -203,7 +209,66 @@ class _StorageImagesScreenState extends ConsumerState<StorageImagesScreen> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busyAction = null;
+          _progress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _compressSelected(List<LedgerImageItem> items) async {
+    final chosen = [
+      for (final item in items)
+        if (_selected.contains(item.image.id)) item.image,
+    ];
+    if (chosen.isEmpty || _busy) return;
+    setState(() {
+      _busyAction = _BusyAction.compress;
+      _progress = null;
+    });
+    try {
+      final result = await ref
+          .read(ledgerServiceProvider)
+          .recompressImages(
+            chosen,
+            onProgress: (done, total) {
+              if (!mounted || total == 0) return;
+              setState(() => _progress = '$done / $total');
+            },
+          );
+      if (!mounted) return;
+      _exitSelect();
+      final String message;
+      final AppToastLevel level;
+      if (result.candidateCount == 0) {
+        message = '所选图片已是最紧凑尺寸，无需压缩';
+        level = AppToastLevel.info;
+      } else if (result.compressedCount == 0) {
+        message = '所选图片已没有压缩空间';
+        level = AppToastLevel.info;
+      } else {
+        message =
+            '已压缩 ${result.compressedCount} 张图片，释放了 ${formatStorageBytes(result.freedBytes)}';
+        level = AppToastLevel.success;
+      }
+      showAppToast(context, message: message, level: level);
+    } catch (error) {
+      if (mounted) {
+        showAppToast(
+          context,
+          message: '压缩失败：$error',
+          level: AppToastLevel.error,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _busyAction = null;
+          _progress = null;
+        });
+      }
     }
   }
 
@@ -231,7 +296,12 @@ class _StorageImagesScreenState extends ConsumerState<StorageImagesScreen> {
                   allSelected: _selected.length == items.length,
                   selectedCount: _selected.length,
                   busy: _busy,
+                  compressing: _busyAction == _BusyAction.compress,
+                  progress: _progress,
                   onToggleAll: () => _toggleAll(items),
+                  onCompress: _selected.isEmpty
+                      ? null
+                      : () => _compressSelected(items),
                   onDelete: _selected.isEmpty
                       ? null
                       : () => _deleteSelected(items),
@@ -629,7 +699,10 @@ class _ImageTile extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            LocalImage(storage: storage, relativePath: item.image.thumbnailPath),
+            LocalImage(
+              storage: storage,
+              relativePath: item.image.thumbnailPath,
+            ),
             Positioned(
               left: 0,
               right: 0,
@@ -659,11 +732,7 @@ class _ImageTile extends StatelessWidget {
               ),
             ),
             if (selecting)
-              Positioned(
-                top: 6,
-                right: 6,
-                child: _Check(selected: selected),
-              ),
+              Positioned(top: 6, right: 6, child: _Check(selected: selected)),
           ],
         ),
       ),
@@ -700,19 +769,26 @@ class _SelectBar extends StatelessWidget {
     required this.allSelected,
     required this.selectedCount,
     required this.busy,
+    required this.compressing,
+    required this.progress,
     required this.onToggleAll,
+    required this.onCompress,
     required this.onDelete,
   });
 
   final bool allSelected;
   final int selectedCount;
   final bool busy;
+  final bool compressing;
+  final String? progress;
   final VoidCallback onToggleAll;
+  final VoidCallback? onCompress;
   final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final canAct = selectedCount > 0 && !busy;
     return Material(
       color: colors.surface,
       child: SafeArea(
@@ -733,18 +809,29 @@ class _SelectBar extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              TextButton(
-                onPressed: busy ? null : onDelete,
-                child: Text(
-                  selectedCount == 0 ? '删除' : '删除 $selectedCount',
+              if (compressing) ...[
+                Text(
+                  progress == null ? '正在压缩' : '正在压缩 $progress',
                   style: TextStyle(
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w700,
-                    color: onDelete == null || busy
-                        ? colors.inactive
-                        : colors.danger,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: colors.muted,
                   ),
                 ),
+                const SizedBox(width: 10),
+              ],
+              AppButton(
+                compact: true,
+                loading: compressing,
+                onPress: canAct ? onCompress : null,
+                child: const Text('压缩'),
+              ),
+              const SizedBox(width: 8),
+              AppButton(
+                compact: true,
+                variant: AppButtonVariant.destructive,
+                onPress: canAct ? onDelete : null,
+                child: const Text('删除'),
               ),
             ],
           ),

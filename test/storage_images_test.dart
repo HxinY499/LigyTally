@@ -8,11 +8,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:forui/forui.dart';
 import 'package:ligy_tally/core/database/app_database.dart';
 import 'package:ligy_tally/core/media/image_storage.dart';
+import 'package:ligy_tally/core/storage/storage_usage.dart';
 import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/core/utils/ledger_date.dart';
 import 'package:ligy_tally/features/ledger/application/ledger_service.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
 import 'package:ligy_tally/features/settings/presentation/storage_images_screen.dart';
+import 'package:ligy_tally/shared/widgets/app_button.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -78,7 +80,12 @@ void main() {
     tearDown(() => database.close());
 
     test('列出全部账单图，新的在前，同一笔按 sortOrder', () async {
-      await addTx(database, id: 'old', date: DateTime(2026, 7, 1), imageCount: 1);
+      await addTx(
+        database,
+        id: 'old',
+        date: DateTime(2026, 7, 1),
+        imageCount: 1,
+      );
       await addTx(
         database,
         id: 'new',
@@ -274,11 +281,74 @@ void main() {
       await LedgerService(
         database,
         _FakeStorage(dir.path, compressedBytes: 450),
-      ).recompressLargeImages(onProgress: (done, total) {
-        seen.add('$done/$total');
-      });
+      ).recompressLargeImages(
+        onProgress: (done, total) {
+          seen.add('$done/$total');
+        },
+      );
 
       expect(seen, ['0/2', '1/2', '2/2']);
+    });
+
+    test('按指定集合压缩时不碰未选中的大图', () async {
+      await addTx(
+        database,
+        id: 'keep',
+        date: DateTime(2026, 8, 15),
+        imageCount: 1,
+        imageBytes: 1000,
+        width: 3000,
+      );
+      await addTx(
+        database,
+        id: 'pick',
+        date: DateTime(2026, 8, 14),
+        imageCount: 1,
+        imageBytes: 800,
+        width: 2400,
+      );
+
+      final storage = _FakeStorage(dir.path, compressedBytes: 200);
+      final service = LedgerService(database, storage);
+      final chosen = (await database.exportImages()).where(
+        (row) => row.id == 'pick-img-0',
+      );
+      final result = await service.recompressImages(chosen);
+
+      expect(storage.touched, ['media/pick/0.jpg']);
+      expect(result.candidateCount, 1);
+      expect(result.compressedCount, 1);
+      expect(result.freedBytes, 600);
+
+      final images = await database.exportImages();
+      expect(
+        images.firstWhere((row) => row.id == 'keep-img-0').sizeBytes,
+        1000,
+      );
+      expect(images.firstWhere((row) => row.id == 'pick-img-0').sizeBytes, 200);
+    });
+
+    test('选中的图都已小于目标边长时不压也不改库', () async {
+      await addTx(
+        database,
+        id: 'small',
+        date: DateTime(2026, 8, 15),
+        imageCount: 1,
+        imageBytes: 200,
+        width: 800,
+      );
+
+      final storage = _FakeStorage(dir.path, compressedBytes: 80);
+      final result = await LedgerService(
+        database,
+        storage,
+      ).recompressImages(await database.exportImages());
+
+      expect(storage.touched, isEmpty);
+      expect(result.candidateCount, 0);
+      expect(result.compressedCount, 0);
+      expect(result.freedBytes, 0);
+      expect((await database.exportImages()).single.sizeBytes, 200);
     });
   });
 
@@ -289,10 +359,18 @@ void main() {
       addTearDown(tester.view.reset);
     }
 
-    Future<void> pumpPage(WidgetTester tester, AppDatabase database) async {
+    Future<void> pumpPage(
+      WidgetTester tester,
+      AppDatabase database, {
+      ImageStorage? storage,
+    }) async {
       await tester.pumpWidget(
         ProviderScope(
-          overrides: [databaseProvider.overrideWithValue(database)],
+          overrides: [
+            databaseProvider.overrideWithValue(database),
+            if (storage != null)
+              imageStorageProvider.overrideWithValue(storage),
+          ],
           child: MaterialApp(
             theme: buildMaterialTheme(Brightness.light),
             builder: (context, child) => FTheme(
@@ -325,6 +403,152 @@ void main() {
       await teardown(tester);
     });
 
+    testWidgets('未选中时压缩和删除都不可点', (tester) async {
+      usePhone(tester);
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      await addTx(
+        database,
+        id: 'tx',
+        date: DateTime(2026, 8, 15),
+        imageCount: 1,
+        imageBytes: 3 * 1024 * 1024,
+        width: 3000,
+      );
+      await pumpPage(tester, database);
+
+      await tester.tap(find.text('选择'));
+      await tester.pump();
+
+      expect(find.text('压缩'), findsOneWidget);
+      expect(find.text('删除'), findsOneWidget);
+      expect(
+        tester.widget<AppButton>(find.widgetWithText(AppButton, '压缩')).onPress,
+        isNull,
+      );
+      expect(
+        tester.widget<AppButton>(find.widgetWithText(AppButton, '删除')).onPress,
+        isNull,
+      );
+      expect(
+        tester.widget<AppButton>(find.widgetWithText(AppButton, '删除')).variant,
+        AppButtonVariant.destructive,
+      );
+      expect(
+        tester.widget<AppButton>(find.widgetWithText(AppButton, '压缩')).variant,
+        AppButtonVariant.primary,
+      );
+
+      await teardown(tester);
+    });
+
+    testWidgets('选择并压缩后提示释放空间，体积跟着变小', (tester) async {
+      usePhone(tester);
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      await addTx(
+        database,
+        id: 'tx',
+        date: DateTime(2026, 8, 15),
+        imageCount: 1,
+        imageBytes: 3 * 1024 * 1024,
+        width: 3000,
+      );
+      final storage = _FakeStorage(
+        '/tmp/ligy_images_ui',
+        compressedBytes: 450 * 1024,
+      );
+      await pumpPage(tester, database, storage: storage);
+
+      await tester.tap(find.text('最大'));
+      await tester.pump();
+      expect(find.text('3 MB'), findsOneWidget);
+
+      await tester.tap(find.text('选择'));
+      await tester.pump();
+      await tester.tap(find.text('3 MB'));
+      await tester.pump();
+      expect(find.text('已选 1 / 1'), findsOneWidget);
+
+      await tester.tap(find.text('压缩'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('把尺寸偏大的账单图重新压到'), findsNothing);
+      expect(
+        find.text(
+          '已压缩 1 张图片，释放了 ${formatStorageBytes(3 * 1024 * 1024 - 450 * 1024)}',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('选择'), findsOneWidget);
+      expect(find.text('450 KB'), findsOneWidget);
+
+      await teardown(tester);
+      expect((await database.exportImages()).single.sizeBytes, 450 * 1024);
+    });
+
+    testWidgets('所选图片已是目标尺寸时给出无需压缩的提示', (tester) async {
+      usePhone(tester);
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      await addTx(
+        database,
+        id: 'tx',
+        date: DateTime(2026, 8, 15),
+        imageCount: 1,
+        imageBytes: 200 * 1024,
+        width: 800,
+      );
+      final storage = _FakeStorage(
+        '/tmp/ligy_images_small',
+        compressedBytes: 80 * 1024,
+      );
+      await pumpPage(tester, database, storage: storage);
+
+      await tester.tap(find.text('选择'));
+      await tester.pump();
+      await tester.tap(find.text('全选'));
+      await tester.pump();
+      await tester.tap(find.text('压缩'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('所选图片已是最紧凑尺寸，无需压缩'), findsOneWidget);
+      expect(storage.touched, isEmpty);
+
+      await teardown(tester);
+      expect((await database.exportImages()).single.sizeBytes, 200 * 1024);
+    });
+
+    testWidgets('压不出更小结果时提示没有压缩空间', (tester) async {
+      usePhone(tester);
+      final database = AppDatabase.forTesting(NativeDatabase.memory());
+      addTearDown(database.close);
+      await addTx(
+        database,
+        id: 'tx',
+        date: DateTime(2026, 8, 15),
+        imageCount: 1,
+        imageBytes: 3 * 1024 * 1024,
+        width: 3000,
+      );
+      final storage = _FakeStorage('/tmp/ligy_images_nospace');
+      await pumpPage(tester, database, storage: storage);
+
+      await tester.tap(find.text('选择'));
+      await tester.pump();
+      await tester.tap(find.text('全选'));
+      await tester.pump();
+      await tester.tap(find.text('压缩'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+
+      expect(find.text('所选图片已没有压缩空间'), findsOneWidget);
+
+      await teardown(tester);
+      expect((await database.exportImages()).single.sizeBytes, 3 * 1024 * 1024);
+    });
   });
 }
 

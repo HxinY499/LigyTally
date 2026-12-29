@@ -187,28 +187,30 @@ class LedgerService {
     }
   }
 
-  /// 把长边超过 [kRecompressMaxSide] 的账单原图重新压小，账单和图都保留。
+  /// 把 [images] 里长边超过 [kRecompressMaxSide] 的账单原图重新压小。
   ///
-  /// 只挑「长边确实超标」的压：已经小于目标的图再压一次只会白掉画质，
-  /// 体积也省不下多少。库里 width 为 0 的是早期数据，尺寸未知，一并尝试——
-  /// [ImageStorage.recompress] 压不出更小的结果时会自己放弃。
+  /// 账单和图都保留。只挑「长边确实超标」的压：已经小于目标的图再压一次
+  /// 只会白掉画质，体积也省不下多少。库里 width 为 0 的是早期数据，尺寸
+  /// 未知，一并尝试——[ImageStorage.recompress] 压不出更小的结果时会自己放弃。
   ///
   /// 缩略图不动：它本来就是 320px，占的是零头。
   ///
   /// 先落盘再写库：文件已经变小而库还写着旧体积，最坏是排序和统计偏大，
   /// 下次重压会修正；反过来库说压过了、文件其实没动，就再也不会被处理了。
-  Future<RecompressResult> recompressLargeImages({
+  Future<RecompressResult> recompressImages(
+    Iterable<TransactionImageEntry> images, {
     void Function(int done, int total)? onProgress,
   }) async {
     final targets = [
-      for (final image in await database.exportImages())
+      for (final image in images)
         if (image.width == 0 ||
             image.width > kRecompressMaxSide ||
             image.height > kRecompressMaxSide)
           image,
     ];
 
-    var processed = 0;
+    var compressed = 0;
+    var done = 0;
     var freed = 0;
     onProgress?.call(0, targets.length);
     for (final image in targets) {
@@ -223,14 +225,25 @@ class LedgerService {
           height: result.height,
         );
         freed += image.sizeBytes - result.sizeBytes;
-        processed++;
+        compressed++;
       }
-      onProgress?.call(processed, targets.length);
+      done++;
+      onProgress?.call(done, targets.length);
     }
     return RecompressResult(
       candidateCount: targets.length,
-      compressedCount: processed,
+      compressedCount: compressed,
       freedBytes: freed < 0 ? 0 : freed,
+    );
+  }
+
+  /// 把库里所有偏大的账单原图重新压小。图库按选中集合压缩走 [recompressImages]。
+  Future<RecompressResult> recompressLargeImages({
+    void Function(int done, int total)? onProgress,
+  }) async {
+    return recompressImages(
+      await database.exportImages(),
+      onProgress: onProgress,
     );
   }
 }

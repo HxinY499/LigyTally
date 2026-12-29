@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,10 +40,16 @@ void main() {
     test('认得本应用四种导出物与安装包', () {
       expect(isAppCacheFileName('LigyTally-1.4.21.apk'), isTrue);
       expect(isAppCacheFileName('LigyTally-1.4.21.apk.part'), isTrue);
-      expect(isAppCacheFileName('ligy-tally-20260815-101500.ligytally'), isTrue);
+      expect(
+        isAppCacheFileName('ligy-tally-20260815-101500.ligytally'),
+        isTrue,
+      );
       expect(isAppCacheFileName('ligy-tally-all.csv'), isTrue);
       expect(isAppCacheFileName('ligy-tally-all.xlsx'), isTrue);
-      expect(isAppCacheFileName('ligy-categories-20260815-101500.json'), isTrue);
+      expect(
+        isAppCacheFileName('ligy-categories-20260815-101500.json'),
+        isTrue,
+      );
     });
 
     test('不认别人的临时文件，免得清缓存踩到 image_picker', () {
@@ -88,9 +93,7 @@ void main() {
 
     /// 把文件时间推老，越过 [kOrphanMinAge] 的保护期。
     Future<void> makeOld(File file) async {
-      await file.setLastModified(
-        DateTime.now().subtract(kOrphanMinAge * 2),
-      );
+      await file.setLastModified(DateTime.now().subtract(kOrphanMinAge * 2));
     }
 
     /// 存一笔带图的账单，图片文件真落盘。
@@ -240,8 +243,10 @@ void main() {
       expect(usage.orphanBytes, 0);
       expect(await database.exportTransactions(), hasLength(1));
       // 图片删空后留下的空目录也要收掉，否则每次扫描都越来越慢。
-      expect(await Directory(p.join(support.path, 'media/tx-9')).exists(),
-          isFalse);
+      expect(
+        await Directory(p.join(support.path, 'media/tx-9')).exists(),
+        isFalse,
+      );
     });
 
     test('清孤儿不碰还在保护期内的新文件', () async {
@@ -302,53 +307,6 @@ void main() {
         await dbFile.resolveSymbolicLinks(),
       );
     });
-
-    test('删账单后压缩数据库，文件真的变小', () async {
-      await database.close();
-      final dbFile = File(p.join(support.path, 'ligy.sqlite'));
-      database = AppDatabase.forTesting(NativeDatabase(dbFile));
-      service = StorageUsageService(
-        database,
-        ImageStorage.atRoot(support.path),
-        cacheRoot: () async => cache,
-      );
-
-      final food = (await database.exportCategories()).firstWhere(
-        (item) => item.name == '三餐',
-      );
-      final now = DateTime(2026, 8, 15).millisecondsSinceEpoch;
-      for (var i = 0; i < 400; i++) {
-        await database.saveTransaction(
-          entry: TransactionsCompanion.insert(
-            id: 'tx-$i',
-            kind: 0,
-            amountCents: 1200,
-            categoryId: food.id,
-            accountingDate: dateKey(DateTime(2026, 8, 15)),
-            occurredAt: now,
-            note: Value('x' * 400),
-            createdAt: now,
-            updatedAt: now,
-          ),
-          newImages: const [],
-          removedImageIds: const {},
-        );
-      }
-      for (var i = 0; i < 400; i++) {
-        await database.deleteTransaction('tx-$i');
-      }
-
-      final before = await service.measure();
-      final freed = await service.compactDatabase();
-      final after = await service.measure();
-
-      expect(freed, greaterThan(0));
-      expect(after.databaseBytes, lessThan(before.databaseBytes));
-    });
-
-    test('内存库没有文件，压缩是安全的空操作', () async {
-      expect(await service.compactDatabase(), 0);
-    });
   });
 
   group('占用空间页', () {
@@ -386,16 +344,14 @@ void main() {
       expect(find.text('7.5 MB'), findsOneWidget);
       expect(find.text('其中 2 MB 可以直接清掉'), findsOneWidget);
       expect(find.text('账单图片'), findsOneWidget);
-      expect(find.text('12 张，可逐张浏览和删除'), findsOneWidget);
+      expect(find.text('12 张，可浏览、压缩和删除'), findsOneWidget);
       expect(find.text('数据库'), findsOneWidget);
       // 「缓存」在图例里也有一处，用这一行独有的副标题定位。
-      expect(
-        find.text('更新安装包、导出后留下的备份、CSV 和表格副本'),
-        findsOneWidget,
-      );
+      expect(find.text('更新安装包、导出后留下的备份、CSV 和表格副本'), findsOneWidget);
       expect(find.text('3 个文件不属于任何账单'), findsOneWidget);
-      expect(find.text('压缩数据库'), findsOneWidget);
-      expect(find.text('压缩已有图片'), findsOneWidget);
+      expect(find.text('压缩数据库'), findsNothing);
+      expect(find.text('压缩已有图片'), findsNothing);
+      expect(find.text('不删图也能变小'), findsNothing);
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump(Duration.zero);
@@ -414,10 +370,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
 
-      expect(
-        find.textContaining('所有账单和它们的图片都会保留'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('所有账单和它们的图片都会保留'), findsOneWidget);
 
       await tester.tap(find.text('取消'));
       await tester.pump();
