@@ -9,7 +9,6 @@ import 'package:ligy_tally/core/theme/app_theme.dart';
 import 'package:ligy_tally/core/utils/ledger_date.dart';
 import 'package:ligy_tally/features/ledger/application/providers.dart';
 import 'package:ligy_tally/features/ledger/presentation/calendar_screen.dart';
-import 'package:ligy_tally/features/ledger/presentation/transaction_editor.dart';
 
 /// 日历页回归测试。
 ///
@@ -26,6 +25,7 @@ import 'package:ligy_tally/features/ledger/presentation/transaction_editor.dart'
 /// 10. 空格日期更淡，和有账的格分开
 /// 11. 点月份标题弹出和明细页同一套滚轮，确定后跳到该月
 /// 12. 周期条没有左右箭头，右侧「月 | 年」切换层级；年层级横滑翻年
+/// 13. 选中日期卡片不再出现「在明细中查看」，空天标题与「这天没有记录」间距紧凑
 const _monthCaption = '点某天查看当天账单';
 const _yearCaption = '点某个月进入当月月历';
 const _monthPager = ValueKey('calendar-month-pager');
@@ -152,6 +152,7 @@ void main() {
     expect(find.text('2 笔'), findsOneWidget);
     expect(find.text('-¥12.00'), findsOneWidget);
     expect(find.text('+¥300.00'), findsOneWidget);
+    expect(find.text('在明细中查看'), findsNothing);
 
     await teardownTree(tester);
   });
@@ -259,7 +260,7 @@ void main() {
     await teardownTree(tester);
   });
 
-  testWidgets('明细从年历选月选日，明确查看才定位；再次打开沿用该月', (tester) async {
+  testWidgets('明细打开日历后浏览不改明细月份，再次打开仍停在原月', (tester) async {
     await pumpShell(tester, await seed());
     final month = now.month == 3 ? 4 : 3;
     final day = DateTime(now.year, month, 1);
@@ -271,31 +272,21 @@ void main() {
     expect(find.text(formatMonth(day)), findsOneWidget);
     await tester.tap(find.text('1'));
     await settle(tester);
-    await tester.ensureVisible(find.text('在明细中查看'));
-    await tester.tap(find.text('在明细中查看'));
-    await settle(tester);
-    expect(find.text(formatMonth(day)), findsOneWidget);
     expect(find.text(formatDay(day)), findsOneWidget);
-    expect(find.text('当天暂无记录'), findsOneWidget);
-    expect(find.text('补记'), findsOneWidget);
+    expect(find.text('在明细中查看'), findsNothing);
+    await tester.tap(find.byTooltip('返回'));
+    await settle(tester);
+    expect(find.text(formatMonth(thisMonth)), findsOneWidget);
+    expect(find.text(formatMonth(day)), findsNothing);
+    expect(find.text('记一笔'), findsOneWidget);
     await tester.tap(find.byTooltip('日历'));
     await settle(tester);
-    expect(find.text(formatMonth(day)), findsOneWidget);
-    await tester.binding.handlePopRoute();
-    await settle(tester);
-    expect(find.text(formatDay(day)), findsOneWidget);
-    await tester.tap(find.text('补记'));
-    await settle(tester);
-    expect(
-      tester
-          .widget<TransactionEditor>(find.byType(TransactionEditor))
-          .initialDate,
-      day,
-    );
+    expect(find.text(formatMonth(thisMonth)), findsOneWidget);
+    expect(find.text(formatMonth(day)), findsNothing);
     await teardownTree(tester);
   });
 
-  testWidgets('日历浏览不改明细滚动位置，明确查看可定位屏幕外的日卡', (tester) async {
+  testWidgets('日历浏览不改明细滚动位置', (tester) async {
     final database = await seed();
     final category = (await database.exportCategories()).firstWhere(
       (item) => item.kind == 0,
@@ -329,17 +320,12 @@ void main() {
     await tester.tap(find.byTooltip('日历'));
     await settle(tester);
     await swipePager(tester, _monthPager, forward: false);
+    await tester.tap(find.text('1'));
+    await settle(tester);
+    expect(find.text('在明细中查看'), findsNothing);
     await tester.binding.handlePopRoute();
     await settle(tester);
     expect(scroll.offset, closeTo(offset, 1));
-    await tester.tap(find.byTooltip('日历'));
-    await settle(tester);
-    await tester.tap(find.text('1'));
-    await settle(tester);
-    await tester.ensureVisible(find.text('在明细中查看'));
-    await tester.tap(find.text('在明细中查看'));
-    await settle(tester, frames: 18);
-    expect(find.text(formatDay(thisMonth)).hitTestable(), findsOneWidget);
     await teardownTree(tester);
   });
 
@@ -383,7 +369,18 @@ void main() {
     await tester.tap(find.text('$emptyDay'));
     await settle(tester);
     expect(find.text('这天没有记录'), findsOneWidget);
+    expect(find.text('在明细中查看'), findsNothing);
     expect(find.byTooltip('记一笔'), findsOneWidget);
+    final titleBottom = tester
+        .getRect(
+          find.text(
+            formatDay(DateTime(thisMonth.year, thisMonth.month, emptyDay)),
+          ),
+        )
+        .bottom;
+    final emptyTop = tester.getRect(find.text('这天没有记录')).top;
+    expect(emptyTop, greaterThan(titleBottom));
+    expect(emptyTop - titleBottom, lessThan(28));
 
     await teardownTree(tester);
   });

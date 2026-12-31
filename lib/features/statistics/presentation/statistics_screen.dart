@@ -206,14 +206,13 @@ class _StatisticsScreenState extends ConsumerState<StatisticsScreen> {
                                 TextButton(
                                   style: TextButton.styleFrom(
                                     foregroundColor: colors.action,
-                                    backgroundColor: colors.primarySoft,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: context.radii.chipAll,
+                                    padding: const EdgeInsets.fromLTRB(
+                                      8,
+                                      4,
+                                      0,
+                                      4,
                                     ),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 9,
-                                    ),
-                                    minimumSize: const Size(64, 32),
+                                    minimumSize: const Size(48, 32),
                                     tapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),

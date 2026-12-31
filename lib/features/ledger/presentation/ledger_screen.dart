@@ -78,68 +78,24 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
     );
   }
 
-  final _dayAnchor = GlobalKey();
-  String? _calendarDay;
-  bool _pendingReveal = false;
-
   Future<void> _openCalendar() async {
     FocusScope.of(context).unfocus();
-    final day = await Navigator.of(context).push<DateTime>(
+    await Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => Scaffold(body: CalendarScreen(initialMonth: _month)),
       ),
     );
-    if (!mounted || day == null) return;
-    if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    setState(() {
-      _searching = false;
-      _query = '';
-      _searchController.clear();
-      _month = DateTime(day.year, day.month);
-      _calendarDay = dateKey(day);
-      _pendingReveal = true;
-    });
-  }
-
-  // 日期卡高度随账单笔数、字号变化。逐屏定位到懒加载的目标卡，
-  // 最后只移动明细的纵向列表，避免带动外层 PageView。
-  void _revealDay(String day) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted ||
-          _calendarDay != day ||
-          !widget.active ||
-          !_scrollController.hasClients) {
-        return;
-      }
-      final position = _scrollController.position;
-      if (position.isScrollingNotifier.value) return;
-      final target = _dayAnchor.currentContext?.findRenderObject();
-      if (target != null && target.attached) {
-        position.ensureVisible(target, alignment: 0.25);
-        return;
-      }
-      if (position.extentAfter <= 0 || position.viewportDimension <= 0) return;
-      position.jumpTo(
-        position.pixels +
-            (position.viewportDimension * .8).clamp(0, position.extentAfter),
-      );
-      _revealDay(day);
-    });
   }
 
   Future<void> _pickMonth() async {
     final picked = await showMonthPicker(context, initial: _month);
     if (picked != null && mounted) {
-      setState(() {
-        _month = picked;
-        _calendarDay = null;
-      });
+      setState(() => _month = picked);
     }
   }
 
   void _toggleSearch() {
     setState(() {
-      _calendarDay = null;
       _searching = !_searching;
       if (!_searching) {
         _query = '';
@@ -380,12 +336,11 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                                 .toList();
                       _visibleItems = items;
                       _pruneSelection(items);
-                      final day = _calendarDay;
                       return _LedgerChanges(
                         key: ValueKey(keyword),
                         items: items,
                         builder: (display, added, removed) {
-                          if (display.isEmpty && day == null) {
+                          if (display.isEmpty) {
                             return SliverToBoxAdapter(
                               child: _MessageState(
                                 icon: keyword.isEmpty
@@ -407,20 +362,7 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                                 )
                                 .add(item);
                           }
-                          if (day != null && _pendingReveal) {
-                            _pendingReveal = false;
-                            _revealDay(day);
-                          }
                           final entries = groups.entries.toList();
-                          if (day != null && !groups.containsKey(day)) {
-                            final index = entries.indexWhere(
-                              (entry) => entry.key.compareTo(day) < 0,
-                            );
-                            entries.insert(
-                              index < 0 ? entries.length : index,
-                              MapEntry(day, const []),
-                            );
-                          }
                           return SliverPadding(
                             // 84 避开「记一笔」按钮，再留出底栏和系统安全区。
                             padding: EdgeInsets.fromLTRB(
@@ -434,7 +376,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                               itemBuilder: (context, index) {
                                 final group = entries[index];
                                 final gone =
-                                    group.key != day &&
                                     group.value.isNotEmpty &&
                                     group.value.every(
                                       (item) =>
@@ -446,9 +387,6 @@ class _LedgerScreenState extends ConsumerState<LedgerScreen> {
                                   child: Padding(
                                     padding: const EdgeInsets.only(bottom: 12),
                                     child: _DayCard(
-                                      headerKey: group.key == day
-                                          ? _dayAnchor
-                                          : null,
                                       day: dateFromKey(group.key),
                                       items: group.value,
                                       removed: gone ? const {} : removed,
@@ -712,9 +650,7 @@ class _BatchDeleteBar extends StatelessWidget {
 
 /// 一天一张白色圆角大卡：顶部日期条+ 分割线 + 条目列。
 class _DayCard extends ConsumerWidget {
-  final Key? headerKey;
   const _DayCard({
-    this.headerKey,
     required this.day,
     required this.items,
     required this.added,
@@ -795,7 +731,6 @@ class _DayCard extends ConsumerWidget {
         child: Column(
           children: [
             InkWell(
-              key: headerKey,
               onTap: onTapHeader,
               // 卡片头点击加一笔，反馈配色与账单行统一。
               // 只圆上边两角：卡片头贴着卡片顶部，下边是分割线不该有圆角。
@@ -853,12 +788,6 @@ class _DayCard extends ConsumerWidget {
                 ),
               ),
             ),
-            if (items.isEmpty)
-              ListTile(
-                title: const Text('当天暂无记录'),
-                trailing: onTapHeader == null ? null : const Text('补记'),
-                onTap: onTapHeader,
-              ),
             for (var index = 0; index < items.length; index++)
               _ExitLedgerItem(
                 key: ValueKey(items[index].transaction.id),

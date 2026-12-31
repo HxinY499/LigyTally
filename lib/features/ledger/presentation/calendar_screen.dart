@@ -34,7 +34,7 @@ import 'transaction_editor.dart';
 /// 也能看出周内规律和哪几天压根没记账。所以这里不做趋势 / 占比分析，
 /// 那些是统计页的职责。
 ///
-/// 浏览只改变本页。明确选择「在明细中查看」才回传日期。
+/// 浏览只改变本页，返回明细时月份和滚动位置保持原样。
 class CalendarScreen extends ConsumerStatefulWidget {
   CalendarScreen({super.key, DateTime? initialMonth})
     : initialMonth = _asMonth(initialMonth ?? DateTime.now());
@@ -1291,12 +1291,6 @@ class _DayDetail extends ConsumerWidget {
                   ),
                 ),
               ),
-              if (Navigator.of(context).canPop())
-                TextButton.icon(
-                  onPressed: () => Navigator.of(context).pop(day),
-                  icon: const Icon(FLucideIcons.receiptText, size: 16),
-                  label: const Text('在明细中查看'),
-                ),
               if (items.isEmpty)
                 const _EmptyDay()
               else
@@ -1317,7 +1311,7 @@ class _EmptyDay extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.fromLTRB(0, 2, 0, 8),
       child: Center(
         child: Text(
           '这天没有记录',
