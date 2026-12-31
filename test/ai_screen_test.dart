@@ -1067,6 +1067,29 @@ void main() {
     await tester.pump(Duration.zero);
   });
 
+  testWidgets('消费洞察的芝麻解读仍跳到统计提问', (tester) async {
+    const shares = MethodChannel('com.ligy.ligy_tally/image_shares');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(shares, (call) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(shares, null));
+    await pumpConfigured(tester, const Size(390, 844), home: const HomeShell());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('统计'));
+    await tester.pumpAndSettle();
+    expect(find.text('消费洞察'), findsOneWidget);
+    expect(find.text('芝麻解读'), findsOneWidget);
+    await tester.tap(find.text('芝麻解读'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    final pane = tester.widget<AiChatPane>(find.byType(AiChatPane));
+    expect(pane.controller.messages, isNotEmpty);
+    expect(pane.controller.messages.first.text, contains('请用具体账单分析下面的消费变化'));
+    expect(pane.controller.messages.first.text, contains('统计页'));
+    expect(find.text('明细'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(Duration.zero);
+  });
+
   testWidgets('窄屏空状态不占满输入区，键盘弹起后仍可编辑长草稿及切换模型', (tester) async {
     await pumpConfigured(tester, const Size(320, 640));
     final first = tester.getRect(find.text('近30天「餐饮」花了多少？'));

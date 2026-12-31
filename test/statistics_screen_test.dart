@@ -935,6 +935,27 @@ void main() {
       expect(find.text('消费洞察'), findsOneWidget);
       expect(find.text('芝麻解读'), findsOneWidget);
       expect(find.text('AI 解读'), findsNothing);
+      final insightButtonFinder = find.ancestor(
+        of: find.text('芝麻解读'),
+        matching: find.byType(TextButton),
+      );
+      expect(insightButtonFinder, findsOneWidget);
+      final insightButton = tester.widget<TextButton>(insightButtonFinder);
+      final insightBackground = insightButton.style?.backgroundColor?.resolve(
+        const <WidgetState>{},
+      );
+      expect(
+        insightBackground == null || insightBackground.a == 0,
+        isTrue,
+        reason: '芝麻解读应是无底色文字按钮',
+      );
+      expect(
+        insightButton.style?.foregroundColor?.resolve(const <WidgetState>{}),
+        AppColors.light.action,
+      );
+      final insightButtonRect = tester.getRect(insightButtonFinder);
+      expect(insightButtonRect.height, greaterThanOrEqualTo(32));
+      expect(insightButtonRect.width, greaterThanOrEqualTo(48));
       final insightCard = find
           .ancestor(of: find.text('消费洞察'), matching: find.byType(StatsCard))
           .first;
@@ -955,6 +976,20 @@ void main() {
           matching: find.byIcon(FLucideIcons.chevronRight),
         ),
         findsOneWidget,
+      );
+      expect(
+        tester
+            .getRect(
+              find.descendant(
+                of: insightRow,
+                matching: find.byIcon(FLucideIcons.chevronRight),
+              ),
+            )
+            .right,
+        closeTo(
+          tester.getRect(insightCard).right - StatsTokens.padCard.right,
+          1,
+        ),
       );
       expect(find.byType(ZhimaEntryIcon), findsOneWidget);
       expect(

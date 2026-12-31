@@ -386,6 +386,13 @@ void main() {
         ),
         findsOneWidget,
       );
+      final insightButton = tester.widget<TextButton>(
+        find.descendant(of: insightRow, matching: find.byType(TextButton)),
+      );
+      final insightBackground = insightButton.style?.backgroundColor?.resolve(
+        const <WidgetState>{},
+      );
+      expect(insightBackground == null || insightBackground.a == 0, isTrue);
       expect(
         find.descendant(of: insightRow, matching: find.byType(ZhimaEntryIcon)),
         findsNothing,
