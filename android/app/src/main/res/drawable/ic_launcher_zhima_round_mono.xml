@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 系统主题图标只使用透明度，保留耳朵、M 纹和五官的留白。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6"
+        android:strokeLineJoin="round" android:strokeLineCap="round"
+        android:pathData="M32,48 Q29,39 33,31 Q35,28 45,39 Q53,37 62,39 Q73,28 76,31 Q79,38 76,48 Q82,57 77,67 Q72,78 54,79 Q36,78 31,67 Q26,57 32,48 Z"/>
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M43,39 L47,38 L51,46 L55,40 L59,46 L63,38 L67,39 L60,51 L55,45 L50,51 Z M30,51 L38,53 L30,55 Z M78,51 L70,53 L78,55 Z M44,55 a2,3 0,1 0,4 0 a2,3 0,1 0,-4 0 Z M60,55 a2,3 0,1 0,4 0 a2,3 0,1 0,-4 0 Z M51,61 Q54,59 57,61 L54,64 Z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="1.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M50,65 Q52,68 54,65 Q56,68 58,65 M34,61 L40,62 M35,66 L40,65 M74,61 L68,62 M73,66 L68,65"/>
+</vector>

@@ -20,7 +20,10 @@ enum AppIconStyle {
   light('light', '素白'),
 
   /// 品牌蓝底，芝麻趴在账本上。
-  zhima('zhima', '芝麻');
+  zhima('zhima', '芝麻'),
+
+  /// 奶油底圆脸狸花猫。
+  zhimaRound('zhima_round', '圆脸芝麻');
 
   const AppIconStyle(this.key, this.label);
 

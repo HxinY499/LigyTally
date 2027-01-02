@@ -102,6 +102,19 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".LauncherZhimaRound"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_zhima_round"
+            android:label="里格账"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity-alias>
+
         <!-- 旧版用户可能只启用了下面某一个入口。沿用原组件名，直接显示墨黑或素白。
              新安装不会启用这两个入口，用户主动切换图标后也会禁用它们。 -->
         <activity-alias

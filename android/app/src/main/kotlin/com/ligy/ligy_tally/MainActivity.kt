@@ -34,6 +34,7 @@ class MainActivity : FlutterActivity() {
             "dark" to "LauncherDark",
             "light" to "LauncherLight",
             "zhima" to "LauncherZhima",
+            "zhima_round" to "LauncherZhimaRound",
         )
 
         // 升级时保住旧桌面快捷方式，只读取旧入口，不再允许选中它们。

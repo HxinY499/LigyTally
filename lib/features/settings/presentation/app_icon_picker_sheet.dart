@@ -66,12 +66,24 @@ class _AppIconPickerSheet extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 396),
-                  child: Row(
-                    spacing: 12,
-                    children: [
-                      for (final style in AppIconStyle.values)
-                        Expanded(child: _buildOption(context, style)),
-                    ],
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      // 窄屏两列，避免四个选项挤压图标和中文标签。
+                      final columns = constraints.maxWidth < 320 ? 2 : 4;
+                      final width =
+                          (constraints.maxWidth - 12 * (columns - 1)) / columns;
+                      return Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final style in AppIconStyle.values)
+                            SizedBox(
+                              width: width,
+                              child: _buildOption(context, style),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ),
               ),
