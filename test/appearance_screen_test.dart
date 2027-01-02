@@ -127,7 +127,7 @@ void main() {
     });
   }
 
-  testWidgets('窄屏只显示三款图标，选中芝麻后同步预览和偏好', (tester) async {
+  testWidgets('窄屏显示四款图标，选中圆脸芝麻后同步预览和偏好', (tester) async {
     const channel = MethodChannel('com.ligy.ligy_tally/app_icon');
     final messenger = tester.binding.defaultBinaryMessenger;
     final changes = <Object?>[];
@@ -148,21 +148,27 @@ void main() {
     );
     await tester.tap(find.text('应用图标'));
     await tester.pumpAndSettle();
-    expect(AppIconStyle.values.map((style) => style.label), ['墨黑', '素白', '芝麻']);
+    expect(AppIconStyle.values.map((style) => style.label), [
+      '墨黑',
+      '素白',
+      '芝麻',
+      '圆脸芝麻',
+    ]);
+    expect(AppIconStyle.fromKey('zhima_round'), AppIconStyle.zhimaRound);
     expect(find.text('品牌蓝'), findsNothing);
     expect(find.text('浅蓝'), findsNothing);
     for (final style in AppIconStyle.values) {
       expect(find.text(style.label).hitTestable(), findsOneWidget);
     }
-    await tester.tap(find.text('芝麻'));
+    await tester.tap(find.text('圆脸芝麻'));
     await tester.pumpAndSettle();
     expect(changes, [
-      {'key': 'zhima'},
+      {'key': 'zhima_round'},
     ]);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getString('app_icon_style'), 'zhima');
+    expect(prefs.getString('app_icon_style'), 'zhima_round');
     final preview = tester.widget<AppIconPreview>(find.byType(AppIconPreview));
-    expect(preview.style, AppIconStyle.zhima);
+    expect(preview.style, AppIconStyle.zhimaRound);
     expect(tester.takeException(), isNull);
   });
 

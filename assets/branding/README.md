@@ -76,7 +76,7 @@ linejoin     miter
 ligytally-logo-{on-blue,on-dark,light,primary}   横版锁定组合 900×320
 ligytally-mark{,-blue,-white}                    纯标记 512×512
 ligytally-app-icon                               App 图标 1024×1024 全出血
-app-icon-{dark,light,zhima}.png                  应用内图标切换预览 512×512
+app-icon-{dark,light,zhima,zhima_round}.png                  应用内图标切换预览 512×512
 zhima-foreground.png                             芝麻图标透明原稿 1254×1254
 ligytally-system                                 品牌系统总览
 ```
@@ -95,6 +95,7 @@ App 图标为**全出血、不自绘圆角** —— 圆角交由各平台系统�
 | `dark` | 墨黑 | 黑底白标 | *（无后缀）* | `.LauncherDark` |
 | `light` | 素白 | 白底黑标 | `_light` | `.LauncherLight` |
 | `zhima` | 芝麻 | 品牌蓝底，芝麻趴在账本上 | `_zhima` | `.LauncherZhima` |
+| `zhima_round` | 圆脸芝麻 | 奶油底狸花猫圆脸 | `_zhima_round` | `.LauncherZhimaRound` |
 
 `dark` 是默认值，落在无后缀的 `ic_launcher` 上 —— 它同时是 application 级默认图标，必须存在。
 旧版的 `.LauncherBlue` 和 `.LauncherTint` 仅用于兼容已有桌面入口，分别显示墨黑和素白。
@@ -124,3 +125,5 @@ Android 8 起使用 `mipmap-anydpi-v26/*.xml` 定义的自适应图标，背景�
 - 预览和旧版桌面图标用 1448 × 1448 的品牌蓝底，分别缩至 512 px 和各密度的 48 dp。
 - 自适应前景用 2172 × 2172 的透明底，缩至各密度的 108 dp。耳尖和账本均在直径 66 dp 的安全区内。
 - 主题图标用 `drawable/ic_launcher_zhima_mono.xml` 的单色线稿。透明原稿仅供设计使用，不打入 APK。
+
+圆脸芝麻的透明原稿为 `zhima-round-foreground.png`；使用 ImageMagick 7 执行 `scripts/generate_zhima_round_icon.sh` 可重新生成预览与各密度资源。

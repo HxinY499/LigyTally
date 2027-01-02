@@ -106,6 +106,7 @@ flutter:
     - assets/branding/app-icon-dark.png
     - assets/branding/app-icon-light.png
     - assets/branding/app-icon-zhima.png
+    - assets/branding/app-icon-zhima_round.png
     - assets/branding/ligytally-mark.png
     - assets/branding/zhima/
 
